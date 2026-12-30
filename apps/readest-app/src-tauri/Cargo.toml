@@ -15,8 +15,9 @@ name = "readestlib"
 crate-type = ["staticlib", "cdylib", "lib"]
 
 [features]
-default = ["wry", "comic-archive"]
+default = ["wry"]
 # Native CBR (RAR4 + RAR5), CB7, CBT archive decoding via libarchive (BSD-2-Clause).
+# Opt-in because `compress-tools` requires a system/vcpkg/NDK `libarchive` install.
 comic-archive = ["dep:compress-tools"]
 # WebView2 / WKWebView runtime, and on Linux the WebKitGTK one, which is left
 # only for the webdriver test harness (scripts/test-tauri.sh) — every Linux

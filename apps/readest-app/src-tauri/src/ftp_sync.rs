@@ -20,7 +20,7 @@ use suppaftp::list::File as FtpListFile;
 use suppaftp::tokio::{AsyncRustlsConnector, AsyncRustlsFtpStream};
 use suppaftp::types::{FileType, Mode};
 use suppaftp::{FtpError, Status};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const TEMP_PREFIX: &str = ".readest-tmp-";
 
@@ -133,16 +133,19 @@ fn build_tls_connector(allow_self_signed: bool) -> AsyncRustlsConnector {
             .with_root_certificates(root_store)
             .with_no_client_auth()
     };
-    AsyncRustlsConnector::from(Arc::new(config))
+    AsyncRustlsConnector::from(suppaftp::tokio_rustls::TlsConnector::from(Arc::new(config)))
 }
 
 fn map_ftp_error(op: &str, err: FtpError) -> String {
     match &err {
         FtpError::UnexpectedResponse(resp) => match resp.status {
-            Status::NotLoggedIn | Status::NeedAccount | Status::NeedAccountForStoring => {
+            Status::NotLoggedIn
+            | Status::InvalidCredentials
+            | Status::LoginNeedAccount
+            | Status::StoringNeedAccount => {
                 format!("AUTH_FAILED: {op}: {err}")
             }
-            Status::FileUnavailable | Status::FileNameNotAllowed => {
+            Status::FileUnavailable | Status::BadFilename => {
                 format!("NOT_FOUND: {op}: {err}")
             }
             _ => format!("UNKNOWN: {op}: {err}"),
@@ -366,8 +369,17 @@ pub async fn ftp_stat(config: FtpConfig, path: String) -> Result<Option<FtpStatR
 pub async fn ftp_read_bytes(config: FtpConfig, path: String) -> Result<Option<Vec<u8>>, String> {
     let mut stream = connect_ftp(&config).await?;
     let norm = normalize_remote_path(&path);
-    let res = match stream.retr_as_buffer(&norm).await {
-        Ok(cursor) => Ok(Some(cursor.into_inner())),
+    let res = match stream.retr_as_stream(&norm).await {
+        Ok(mut data_stream) => {
+            let mut buf = Vec::new();
+            let read_res = data_stream.read_to_end(&mut buf).await;
+            let finalize_res = stream.finalize_retr_stream(data_stream).await;
+            match (read_res, finalize_res) {
+                (Ok(_), Ok(())) => Ok(Some(buf)),
+                (Err(e), _) => Err(format!("NETWORK: retr read: {e}")),
+                (_, Err(e)) => Err(map_ftp_error("retr_finalize", e)),
+            }
+        }
         Err(FtpError::UnexpectedResponse(resp)) if resp.status == Status::FileUnavailable => {
             Ok(None)
         }
