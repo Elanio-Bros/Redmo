@@ -1577,7 +1577,20 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           onProgress={onSearchProgress}
         />
       ) : !queryTerm && streamSections.length === 0 ? (
-        <div className='flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
+        <div className='flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center'>
+          <button
+            type='button'
+            aria-label={_('Import Books')}
+            aria-haspopup='menu'
+            className={clsx(
+              'bookitem-main eink-bordered border-base-300 bg-base-100/50 hover:bg-base-300/50',
+              'flex aspect-28/41 w-32 items-center justify-center rounded-sm border',
+              'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
+            )}
+            onClick={(event) => handleImportBooks(event.currentTarget)}
+          >
+            <PiPlus aria-hidden className='text-base-content/60 size-10' />
+          </button>
           <p className='text-base-content/75 text-base font-medium'>
             {_('No books in this bookshelf')}
           </p>
