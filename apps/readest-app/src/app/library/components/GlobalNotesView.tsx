@@ -327,11 +327,6 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
             <h2 className='text-base-content truncate text-sm font-semibold' dir='auto'>
               {selectedBookMeta.title}
             </h2>
-            {selectedBookMeta.author && (
-              <p className='text-base-content/60 truncate text-xs' dir='auto'>
-                {selectedBookMeta.author}
-              </p>
-            )}
           </div>
           <span className='bg-base-300/70 text-base-content/70 shrink-0 rounded-full px-2.5 py-0.5 text-xs tabular-nums'>
             {notes.length}
@@ -606,14 +601,6 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                               className='text-base-content/45 h-5 w-5 shrink-0 rtl:-scale-x-100'
                             />
                           </div>
-                          {summary.bookAuthor && (
-                            <p
-                              className='text-base-content/60 truncate text-xs'
-                              dir='auto'
-                            >
-                              {summary.bookAuthor}
-                            </p>
-                          )}
 
                           <div className='mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs'>
                             <span className='bg-base-200/90 text-base-content/80 rounded-full px-2 py-0.5 font-medium tabular-nums'>
