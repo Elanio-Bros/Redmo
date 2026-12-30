@@ -333,7 +333,24 @@ export interface ObsidianSettings {
  */
 export type WebDAVBrowseSortByType = 'name' | 'modified' | 'created' | 'size';
 
-export interface WebDAVSettings {
+/**
+ * Granular category toggles shared by every file-sync backend
+ * (Local Folder, WebDAV, S3, FTP/FTPS). Missing keys use the per-category
+ * defaults in `resolveSyncCategories`.
+ */
+export interface FileSyncCategorySettings {
+  syncBooks?: boolean;
+  syncCovers?: boolean;
+  syncProgress?: boolean;
+  syncNotes?: boolean;
+  syncBookshelves?: boolean;
+  syncFonts?: boolean;
+  syncDictionaries?: boolean;
+  syncSettings?: boolean;
+  syncVocabulary?: boolean;
+}
+
+export interface WebDAVSettings extends FileSyncCategorySettings {
   enabled: boolean;
   serverUrl: string;
   username: string;
@@ -344,14 +361,6 @@ export interface WebDAVSettings {
   // matching the pre-feature default (no migration needed).
   browseSortBy?: WebDAVBrowseSortByType;
   browseSortAscending?: boolean;
-  // Sync sub-toggles. WebDAV sync runs as a parallel channel alongside the
-  // native cloud sync, KOSync, Readwise, and Hardcover; each sub-toggle
-  // gates a category independently so a user can e.g. mirror progress to
-  // their own server without uploading book binaries.
-  syncProgress?: boolean;
-  syncNotes?: boolean;
-  syncBooks?: boolean;
-  syncFonts?: boolean;
   // When true, "Sync now" re-checks every book instead of only those whose
   // local copy differs from the shared library.json index (the default
   // incremental walk). An escape hatch for drift or a first full sync.
@@ -403,7 +412,7 @@ export interface GoogleDriveSettings {
  * path-style (`<endpoint>/<bucket>/<key>`). Credentials live here like
  * WebDAV's (same encrypted cross-device credential-sync semantics).
  */
-export interface S3Settings {
+export interface S3Settings extends FileSyncCategorySettings {
   enabled: boolean;
   /** Service endpoint origin, e.g. `https://<account-id>.r2.cloudflarestorage.com`. */
   endpoint: string;
@@ -412,10 +421,52 @@ export interface S3Settings {
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
-  syncProgress?: boolean;
-  syncNotes?: boolean;
-  syncBooks?: boolean;
-  syncFonts?: boolean;
+  /** Optional dedicated root prefix inside the bucket (defaults to `/`). */
+  rootPath?: string;
+  fullSync?: boolean;
+  strategy?: KOSyncStrategy;
+  deviceId?: string;
+  lastSyncedAt?: number;
+  /** See {@link WebDAVSettings.providerSelectedAt}. */
+  providerSelectedAt?: number;
+}
+
+/**
+ * Local Folder file-sync settings — syncs via a dedicated user-chosen folder
+ * (e.g., Syncthing, Nextcloud Desktop, external drive, or Android shared storage).
+ * Desktop and Mobile (Tauri) only.
+ */
+export interface LocalFolderSettings extends FileSyncCategorySettings {
+  enabled: boolean;
+  /** Dedicated absolute directory path chosen by the user. */
+  folder: string;
+  fullSync?: boolean;
+  strategy?: KOSyncStrategy;
+  deviceId?: string;
+  lastSyncedAt?: number;
+  /** See {@link WebDAVSettings.providerSelectedAt}. */
+  providerSelectedAt?: number;
+}
+
+/** TLS security mode for the FTP/FTPS file-sync backend. */
+export type FTPSecurityMode = 'ftps-explicit' | 'ftps-implicit' | 'ftp';
+
+/**
+ * FTP / FTPS file-sync settings — syncs with an FTP or FTPS server over the
+ * native Rust `suppaftp` + `rustls` transport (Desktop and Mobile Tauri only).
+ */
+export interface FTPSettings extends FileSyncCategorySettings {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  /** Dedicated remote root path on the FTP server (defaults to `/`). */
+  rootPath: string;
+  /** TLS mode: `'ftps-explicit'` (default, port 21 + AUTH TLS), `'ftps-implicit'` (port 990), or `'ftp'` (unencrypted). */
+  security: FTPSecurityMode;
+  /** Accept self-signed or mismatched TLS certificates for FTPS. */
+  allowSelfSignedCert?: boolean;
   fullSync?: boolean;
   strategy?: KOSyncStrategy;
   deviceId?: string;
@@ -825,9 +876,11 @@ export interface SystemSettings {
   obsidian: ObsidianSettings;
   /** Optional by design — see {@link ReadestCloudSettings}. Never defaulted. */
   readestCloud?: ReadestCloudSettings;
+  localFolder: LocalFolderSettings;
   webdav: WebDAVSettings;
   googleDrive: GoogleDriveSettings;
   s3: S3Settings;
+  ftp: FTPSettings;
   onedrive: OneDriveSettings;
   icloud: ICloudSettings;
   dropbox: DropboxSettings;

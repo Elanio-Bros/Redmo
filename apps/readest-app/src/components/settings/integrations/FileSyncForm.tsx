@@ -10,23 +10,23 @@ import { useLibraryStore } from '@/store/libraryStore';
 import { useFileSyncStore } from '@/store/fileSyncStore';
 import { eventDispatcher } from '@/utils/event';
 import { formatSyncFailure } from '@/services/sync/file/syncResult';
-import { FileSyncEngine } from '@/services/sync/file/engine';
-import { syncFonts } from '@/services/sync/file/fonts';
+import {
+  createAppDeviceSyncAdapter,
+  resolveSyncCategories,
+  runDeviceScopedSync,
+} from '@/services/sync/file/deviceScopedSync';
 import { FileSyncError } from '@/services/sync/file/provider';
-import { createAppLocalStore } from '@/services/sync/file/appLocalStore';
 import {
   createFileSyncProvider,
   type FileSyncBackendKind,
 } from '@/services/sync/file/providerRegistry';
-import type { KOSyncStrategy } from '@/types/settings';
+import type { FileSyncCategorySettings, KOSyncStrategy } from '@/types/settings';
 import { BoxedList, SettingsRow, SettingsSelect, SettingsSwitchRow } from '../primitives';
 import { recordLibraryPass, recordLibraryPassFailure } from '@/services/sync/file/runLibrarySync';
 
-/** The settings fields the shared sync controls read/write (WebDAV + Drive share these). */
-export interface FileSyncFormSettings {
+/** The settings fields the shared sync controls read/write across all file-sync backends. */
+export interface FileSyncFormSettings extends FileSyncCategorySettings {
   enabled?: boolean;
-  syncBooks?: boolean;
-  syncFonts?: boolean;
   fullSync?: boolean;
   strategy?: KOSyncStrategy;
   deviceId?: string;
@@ -40,19 +40,15 @@ interface FileSyncFormProps {
   stored: FileSyncFormSettings;
   /** Persist a patch into this backend's settings slice (must merge store-latest). */
   persist: (patch: Partial<FileSyncFormSettings>) => Promise<void>;
+  /** Optional display label for the active dedicated Sync Folder / Root Path. */
+  syncFolderPath?: string;
   /**
    * Disable the "Sync now" button — set when the connection needs attention
-   * (e.g. an expired web Google Drive session) so a manual sync that would just
-   * fail isn't offered. The parent panel shows the reconnect affordance.
+   * or is unavailable on the current platform.
    */
   syncNowDisabled?: boolean;
 }
 
-/**
- * Translate a sync-time error into a user-facing string. Backend-neutral: the
- * provider maps every failure to a {@link FileSyncError} with a normalised `code`
- * for the brief toast; the persistent report retains the underlying diagnostic.
- */
 const formatSyncError = (_: TranslationFunc, e: unknown): string => {
   if (e instanceof FileSyncError) {
     switch (e.code) {
@@ -71,17 +67,15 @@ const formatSyncError = (_: TranslationFunc, e: unknown): string => {
 };
 
 /**
- * The provider-agnostic sync controls shared by every file-sync backend's
- * settings form: the sub-category toggles, the conflict strategy, and a manual
- * "Sync now" button with progress + result toast. The backend-specific connect
- * panel (WebDAV URL/credentials, the Drive Connect button) lives in the parent
- * form; everything below the connect line is identical across backends, so it
- * lives here once and is parameterised by {@link FileSyncFormProps.kind}.
+ * Provider-agnostic sync controls shared by Local Folder, WebDAV, S3, and FTP/FTPS:
+ * dedicated Sync Folder summary, granular category toggles, conflict strategy,
+ * and manual "Sync now" using the device-scoped conflict-free sync engine.
  */
 const FileSyncForm: React.FC<FileSyncFormProps> = ({
   kind,
   stored,
   persist,
+  syncFolderPath,
   syncNowDisabled = false,
 }) => {
   const _ = useTranslation();
@@ -96,19 +90,16 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
   const endSync = useFileSyncStore((s) => s.endSync);
   const setLastError = useFileSyncStore((s) => s.setLastError);
 
-  const handleToggleSyncBooks = () => persist({ syncBooks: !(stored.syncBooks ?? false) });
-  const handleToggleSyncFonts = () => persist({ syncFonts: !(stored.syncFonts ?? true) });
+  const categories = resolveSyncCategories(stored);
+
+  const toggleCategory = (field: keyof FileSyncCategorySettings) => () =>
+    persist({ [field]: !categories[field] });
+
   const handleToggleFullSync = () => persist({ fullSync: !(stored.fullSync ?? false) });
   const handleStrategyChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
     await persist({ strategy: e.target.value as KOSyncStrategy });
   };
 
-  /**
-   * Manual "Sync now" — reconcile the local library with the remote over a
-   * bounded-concurrency pool. Incremental by default (only books whose local
-   * copy differs from the shared index); "Full Sync" re-checks every book. The
-   * provider is built by kind through the registry so this stays backend-neutral.
-   */
   const handleSyncNow = async () => {
     if (syncNowDisabled) return;
     if (useFileSyncStore.getState().byKind[kind]?.isSyncing) return;
@@ -120,27 +111,17 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
     let currentLibrary = library ?? [];
     if (!libraryLoaded && appService) {
       currentLibrary = await appService.loadLibraryBooks();
-      // Hydrate the store before syncing so the engine's addBookToLibrary /
-      // updateBookMetadata merge against the real library, not an empty one.
       useLibraryStore.getState().setLibrary(currentLibrary);
     }
 
-    // Count only live books for the progress label, but sync the FULL library
-    // (including soft-deleted books): the engine tombstones deleted books in
-    // library.json so deletions propagate, and keeping them in the input set
-    // stops the discovery pass from re-downloading a book the user just deleted.
     const liveBookCount = currentLibrary.filter((b) => !b.deletedAt).length;
 
-    // Lazily ensure a deviceId so the first cross-device sync attributes its
-    // rows correctly (the reader hook also touches this on first push).
     let deviceId = stored.deviceId;
     if (!deviceId) {
       deviceId = uuidv4();
       await persist({ deviceId });
     }
 
-    // Acquire the global library-sync mutex; bail if another backend's Sync now
-    // is already mutating the local library.
     if (!beginSync(kind, _('Syncing {{n}} / {{total}}', { n: 0, total: liveBookCount }))) {
       return;
     }
@@ -150,13 +131,15 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
       if (!provider) {
         throw new FileSyncError('Sync backend is not available on this device', 'UNKNOWN');
       }
-      const store = createAppLocalStore({ appService, settings, envConfig });
-      const engine = new FileSyncEngine(provider, store);
+      const adapter = createAppDeviceSyncAdapter({
+        appService,
+        settings: useSettingsStore.getState().settings,
+        envConfig,
+      });
       const strategy = stored.strategy === 'prompt' ? 'silent' : (stored.strategy ?? 'silent');
-      const result = await engine.syncLibrary(currentLibrary, {
+      const result = await runDeviceScopedSync(provider, adapter, currentLibrary, {
         strategy,
-        syncBooks: stored.syncBooks ?? false,
-        fullSync: stored.fullSync ?? false,
+        categories,
         deviceId: deviceId as string,
         onProgress: ({ book, index, total, action }) => {
           const actionStr = action === 'downloading' ? _('Downloading') : _('Uploading');
@@ -169,12 +152,6 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
       });
 
       recordLibraryPass(kind, result);
-      // Custom fonts ride the same pass (#7793); a font failure is not a library one.
-      if (stored.syncFonts !== false) {
-        await syncFonts(envConfig, provider, strategy).catch((e) =>
-          console.warn('[cloudSync] font sync failed', kind, e),
-        );
-      }
       const failure = formatSyncFailure(result, _);
       setLastError(kind, failure);
       if (!failure) {
@@ -195,71 +172,132 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
   };
 
   return (
-    <BoxedList>
-      <SettingsSwitchRow
-        label={_('Upload Book Files')}
-        description={_('Uploads book files to your other devices')}
-        checked={stored.syncBooks ?? false}
-        onChange={handleToggleSyncBooks}
-      />
-      <SettingsSwitchRow
-        label={_('Sync Custom Fonts')}
-        description={_('Syncs custom font files with this provider')}
-        checked={stored.syncFonts ?? true}
-        onChange={handleToggleSyncFonts}
-      />
-      <SettingsSwitchRow
-        label={_('Full Sync')}
-        description={_('Re-check every book instead of only changed ones')}
-        checked={stored.fullSync ?? false}
-        onChange={handleToggleFullSync}
-      />
-      <SettingsRow label={_('Sync Strategy')}>
-        <SettingsSelect
-          value={stored.strategy ?? 'silent'}
-          onChange={handleStrategyChange}
-          ariaLabel={_('Sync Strategy')}
-          options={[
-            { value: 'silent', label: _('Send and receive') },
-            { value: 'send', label: _('Send only') },
-            { value: 'receive', label: _('Receive only') },
-          ]}
+    <div className='space-y-4'>
+      {syncFolderPath && (
+        <BoxedList title={_('Sync Folder')}>
+          <SettingsRow
+            asLabel={false}
+            label={_('Dedicated Sync Path')}
+            description={
+              <span dir='ltr' className='break-all font-mono text-xs'>
+                {syncFolderPath}
+              </span>
+            }
+          />
+        </BoxedList>
+      )}
+
+      <BoxedList title={_('What to Sync')}>
+        <SettingsSwitchRow
+          label={_('Book Files')}
+          description={_('Uploads and shares book binaries across devices')}
+          checked={categories.syncBooks}
+          onChange={toggleCategory('syncBooks')}
         />
-      </SettingsRow>
-      <SettingsRow
-        label={
-          syncProgressLabel
-            ? syncProgressLabel
-            : stored.lastSyncedAt
-              ? _('Synced {{time}}', { time: dayjs(stored.lastSyncedAt).fromNow() })
-              : _('Never synced')
-        }
-        description={
-          syncProgressDetail ? (
-            <span className='line-clamp-1'>{syncProgressDetail}</span>
-          ) : undefined
-        }
-      >
-        <button
-          type='button'
-          onClick={handleSyncNow}
-          disabled={isSyncing || syncNowDisabled}
-          className={clsx(
-            'btn btn-ghost btn-sm h-8 min-h-8 gap-1 px-2',
-            (isSyncing || syncNowDisabled) && 'opacity-60',
-          )}
-          title={_('Sync now')}
-          aria-label={_('Sync now')}
+        <SettingsSwitchRow
+          label={_('Book Covers')}
+          description={_('Syncs book cover thumbnails')}
+          checked={categories.syncCovers}
+          onChange={toggleCategory('syncCovers')}
+        />
+        <SettingsSwitchRow
+          label={_('Reading Progress')}
+          description={_('Syncs current page and reading position')}
+          checked={categories.syncProgress}
+          onChange={toggleCategory('syncProgress')}
+        />
+        <SettingsSwitchRow
+          label={_('Highlights & Notes')}
+          description={_('Syncs highlights, bookmarks, and notes with deletion tombstones')}
+          checked={categories.syncNotes}
+          onChange={toggleCategory('syncNotes')}
+        />
+        <SettingsSwitchRow
+          label={_('Bookshelves')}
+          description={_('Syncs custom shelves, organization, and shelf order')}
+          checked={categories.syncBookshelves}
+          onChange={toggleCategory('syncBookshelves')}
+        />
+        <SettingsSwitchRow
+          label={_('Custom Fonts')}
+          description={_('Syncs imported custom font files')}
+          checked={categories.syncFonts}
+          onChange={toggleCategory('syncFonts')}
+        />
+        <SettingsSwitchRow
+          label={_('Local Dictionaries')}
+          description={_('Syncs imported offline dictionary files')}
+          checked={categories.syncDictionaries}
+          onChange={toggleCategory('syncDictionaries')}
+        />
+        <SettingsSwitchRow
+          label={_('App & Reading Settings')}
+          description={_('Syncs reader preferences (excludes credentials and device paths)')}
+          checked={categories.syncSettings}
+          onChange={toggleCategory('syncSettings')}
+        />
+        <SettingsSwitchRow
+          label={_('Vocabulary')}
+          description={_('Syncs saved words, hints, and learning status')}
+          checked={categories.syncVocabulary}
+          onChange={toggleCategory('syncVocabulary')}
+        />
+      </BoxedList>
+
+      <BoxedList title={_('Sync Behavior')}>
+        <SettingsSwitchRow
+          label={_('Full Sync')}
+          description={_('Re-check every book instead of only changed ones')}
+          checked={stored.fullSync ?? false}
+          onChange={handleToggleFullSync}
+        />
+        <SettingsRow label={_('Sync Strategy')}>
+          <SettingsSelect
+            value={stored.strategy ?? 'silent'}
+            onChange={handleStrategyChange}
+            ariaLabel={_('Sync Strategy')}
+            options={[
+              { value: 'silent', label: _('Send and receive') },
+              { value: 'send', label: _('Send only') },
+              { value: 'receive', label: _('Receive only') },
+            ]}
+          />
+        </SettingsRow>
+        <SettingsRow
+          label={
+            syncProgressLabel
+              ? syncProgressLabel
+              : stored.lastSyncedAt
+                ? _('Synced {{time}}', { time: dayjs(stored.lastSyncedAt).fromNow() })
+                : _('Never synced')
+          }
+          description={
+            syncProgressDetail ? (
+              <span className='line-clamp-1'>{syncProgressDetail}</span>
+            ) : undefined
+          }
         >
-          {isSyncing ? (
-            <span className='loading loading-spinner loading-xs' />
-          ) : (
-            <MdCloudSync className='h-4 w-4' />
-          )}
-          {_('Sync now')}
-        </button>
-      </SettingsRow>
-    </BoxedList>
+          <button
+            type='button'
+            onClick={handleSyncNow}
+            disabled={isSyncing || syncNowDisabled}
+            className={clsx(
+              'btn btn-ghost btn-sm h-8 min-h-8 gap-1 px-2',
+              (isSyncing || syncNowDisabled) && 'opacity-60',
+            )}
+            title={_('Sync now')}
+            aria-label={_('Sync now')}
+          >
+            {isSyncing ? (
+              <span className='loading loading-spinner loading-xs' />
+            ) : (
+              <MdCloudSync className='h-4 w-4' />
+            )}
+            {_('Sync now')}
+          </button>
+        </SettingsRow>
+      </BoxedList>
+    </div>
   );
 };
 

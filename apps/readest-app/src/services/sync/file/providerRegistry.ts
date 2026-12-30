@@ -13,17 +13,26 @@
 import type { FileSyncProvider } from './provider';
 import { withTransferLog } from './transferLog';
 import { buildBasePath, SYNC_LIBRARY_FILE } from './layout';
-import type { S3Settings, WebDAVSettings } from '@/types/settings';
+import type {
+  FTPSettings,
+  LocalFolderSettings,
+  S3Settings,
+  WebDAVSettings,
+} from '@/types/settings';
+import { createLocalFolderProvider } from '@/services/sync/providers/local/LocalFolderProvider';
 import { createWebDAVProvider } from '@/services/sync/providers/webdav/WebDAVProvider';
 import { checkConnection as checkWebDAVConnection } from '@/services/sync/providers/webdav/client';
 import { createS3Provider } from '@/services/sync/providers/s3/S3Provider';
+import { createFtpProvider, testFtpConnection } from '@/services/sync/providers/ftp/FtpProvider';
 
-export type FileSyncBackendKind = 'webdav' | 's3';
+export type FileSyncBackendKind = 'local' | 'webdav' | 's3' | 'ftp';
 
 /** Minimal settings the registry reads to pick + build backends. */
 export interface FileSyncBackendsSettings {
+  localFolder?: LocalFolderSettings;
   webdav?: WebDAVSettings;
   s3?: S3Settings;
+  ftp?: FTPSettings;
 }
 
 /**
@@ -52,12 +61,20 @@ const providerCacheKey = (
   kind: FileSyncBackendKind,
   settings: FileSyncBackendsSettings,
 ): string => {
+  if (kind === 'local') {
+    const l = settings.localFolder;
+    return `local:${l?.enabled}:${l?.folder}`;
+  }
   if (kind === 'webdav') {
     const w = settings.webdav;
     return `webdav:${w?.enabled}:${w?.serverUrl}:${w?.username}:${w?.password}:${w?.rootPath}`;
   }
+  if (kind === 'ftp') {
+    const f = settings.ftp;
+    return `ftp:${f?.enabled}:${f?.host}:${f?.port}:${f?.username}:${f?.password}:${f?.rootPath}:${f?.security}:${f?.allowSelfSignedCert}`;
+  }
   const c = settings.s3;
-  return `s3:${c?.enabled}:${c?.endpoint}:${c?.region}:${c?.bucket}:${c?.accessKeyId}:${c?.secretAccessKey}`;
+  return `s3:${c?.enabled}:${c?.endpoint}:${c?.region}:${c?.bucket}:${c?.accessKeyId}:${c?.secretAccessKey}:${c?.rootPath}`;
 };
 
 export const resetFileSyncProviderCache = (): void => {
@@ -89,9 +106,18 @@ export const checkFileSyncBackend = async (
   kind: FileSyncBackendKind,
   settings: FileSyncBackendsSettings,
 ): Promise<boolean> => {
+  if (kind === 'ftp') {
+    if (!settings.ftp?.host) return false;
+    return testFtpConnection(settings.ftp);
+  }
   const cached = await getFileSyncProvider(kind, settings);
   if (!cached) return false;
   const { provider } = cached;
+  if (kind === 'local') {
+    // Check that the chosen local sync folder itself is reachable.
+    await provider.list('/');
+    return true;
+  }
   const index = await provider.head(`${buildBasePath(provider.rootPath)}/${SYNC_LIBRARY_FILE}`);
   // WebDAV answers 404 for a missing index and a missing root alike.
   if (!index && kind === 'webdav' && settings.webdav) {
@@ -110,13 +136,21 @@ const getFileSyncProvider = async (
   const cached = providerCache.get(kind);
   if (cached?.key === key) return cached;
   const provider =
-    kind === 'webdav'
-      ? settings.webdav
-        ? createWebDAVProvider(settings.webdav)
+    kind === 'local'
+      ? settings.localFolder
+        ? createLocalFolderProvider(settings.localFolder)
         : null
-      : settings.s3
-        ? createS3Provider(settings.s3)
-        : null;
+      : kind === 'webdav'
+        ? settings.webdav
+          ? createWebDAVProvider(settings.webdav)
+          : null
+        : kind === 'ftp'
+          ? settings.ftp
+            ? createFtpProvider(settings.ftp)
+            : null
+          : settings.s3
+            ? createS3Provider(settings.s3)
+            : null;
   if (!provider) return null;
   const entry = { key, provider, logged: withTransferLog(provider, kind) };
   providerCache.set(kind, entry);

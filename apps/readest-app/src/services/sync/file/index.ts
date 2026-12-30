@@ -10,3 +10,4 @@ export * from './layout';
 export * from './wire';
 export * from './merge';
 export * from './engine';
+export * from './deviceScopedSync';

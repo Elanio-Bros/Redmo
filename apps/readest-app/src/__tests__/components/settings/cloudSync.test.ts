@@ -311,7 +311,14 @@ describe('forgetCloudProviderConnection (#7799)', () => {
         accessKeyId: 'k',
         secretAccessKey: 's',
       },
-      forgotten: { endpoint: '', region: 'auto', bucket: '', accessKeyId: '', secretAccessKey: '' },
+      forgotten: {
+        endpoint: '',
+        region: 'auto',
+        bucket: '',
+        accessKeyId: '',
+        secretAccessKey: '',
+        rootPath: '/',
+      },
     },
   ])('resets the $kind connection, uploads the reset, and tells other windows', async ({
     kind,

@@ -73,6 +73,14 @@ export const BACKUP_SETTINGS_BLACKLIST = [
   'fontFolders',
   'savedBookCoverForLockScreenPath',
   'obsidian',
+  'localFolder.enabled',
+  'localFolder.folder',
+  'localFolder.deviceId',
+  'localFolder.lastSyncedAt',
+  'localFolder.providerSelectedAt',
+  'ftp.deviceId',
+  'ftp.lastSyncedAt',
+  'ftp.providerSelectedAt',
   // What this device has room for.
   'keepOffline',
   // Per-device identity — restoring causes sync identity / HLC collisions.
@@ -192,7 +200,7 @@ const BACKUP_SETTINGS_SERVER_CREDENTIALS = [
   // S3 access keys are strong, long-lived cloud credentials — strip them from
   // unencrypted backup zips unless the user opts into including credentials.
   {
-    connection: ['s3.enabled', 's3.endpoint', 's3.region', 's3.bucket'],
+    connection: ['s3.enabled', 's3.endpoint', 's3.region', 's3.bucket', 's3.rootPath'],
     credentials: ['s3.accessKeyId', 's3.secretAccessKey'],
   },
   // Switched on without its sign-in, WebDAV would take over the library sync
@@ -200,6 +208,10 @@ const BACKUP_SETTINGS_SERVER_CREDENTIALS = [
   {
     connection: ['webdav.enabled', 'webdav.serverUrl', 'webdav.rootPath'],
     credentials: ['webdav.username', 'webdav.password'],
+  },
+  {
+    connection: ['ftp.enabled', 'ftp.host', 'ftp.port', 'ftp.rootPath', 'ftp.security', 'ftp.allowSelfSignedCert'],
+    credentials: ['ftp.username', 'ftp.password'],
   },
   {
     connection: ['aiSettings.openrouterBaseUrl'],

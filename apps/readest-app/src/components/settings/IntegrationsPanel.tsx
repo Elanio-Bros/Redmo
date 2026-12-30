@@ -13,6 +13,8 @@ import {
   RiCloudLine,
   RiCloudFill,
   RiDatabase2Line,
+  RiFolderLine,
+  RiHardDrive2Line,
   RiHeadphoneLine,
   RiBookShelfLine,
   RiAlertLine,
@@ -51,6 +53,8 @@ import LocalSendForm from './integrations/LocalSendForm';
 import MCPForm from './integrations/MCPForm';
 import WebDAVForm from './integrations/WebDAVForm';
 import S3Form from './integrations/S3Form';
+import LocalFolderForm from './integrations/LocalFolderForm';
+import FTPForm from './integrations/FTPForm';
 import SelfHostedServerForm from './integrations/SelfHostedServerForm';
 import { persistCloudProviderEnabled } from './integrations/cloudSync';
 import {
@@ -78,8 +82,10 @@ type SubPage =
   | 'kosync'
   | 'bookorbit'
   | 'grimmory'
+  | 'local'
   | 'webdav'
   | 's3'
+  | 'ftp'
   | 'readest-cloud'
   | 'self-hosted-server'
   | 'neodb'
@@ -126,10 +132,14 @@ const IntegrationsPanel: React.FC = () => {
     eventDispatcher.on('localsend-prefs-changed', onPrefsChanged);
     return () => eventDispatcher.off('localsend-prefs-changed', onPrefsChanged);
   }, []);
+  const isLocalSyncing = useFileSyncStore((s) => s.byKind.local?.isSyncing ?? false);
   const isWebDAVSyncing = useFileSyncStore((s) => s.byKind.webdav?.isSyncing ?? false);
   const isS3Syncing = useFileSyncStore((s) => s.byKind.s3?.isSyncing ?? false);
+  const isFtpSyncing = useFileSyncStore((s) => s.byKind.ftp?.isSyncing ?? false);
+  const localLastError = useFileSyncStore((s) => s.lastErrorByKind.local);
   const webdavLastError = useFileSyncStore((s) => s.lastErrorByKind.webdav);
   const s3LastError = useFileSyncStore((s) => s.lastErrorByKind.s3);
+  const ftpLastError = useFileSyncStore((s) => s.lastErrorByKind.ftp);
   const selfHostedConfigured = isSelfHostedServerConfigured();
   const { userProfilePlan } = useQuotaStats();
 
@@ -155,8 +165,10 @@ const IntegrationsPanel: React.FC = () => {
       requestedSubPage === 'kosync' ||
       requestedSubPage === 'bookorbit' ||
       requestedSubPage === 'grimmory' ||
+      requestedSubPage === 'local' ||
       requestedSubPage === 'webdav' ||
       requestedSubPage === 's3' ||
+      requestedSubPage === 'ftp' ||
       requestedSubPage === 'self-hosted-server' ||
       requestedSubPage === 'neodb' ||
       requestedSubPage === 'obsidian' ||
@@ -201,6 +213,34 @@ const IntegrationsPanel: React.FC = () => {
     return (
       <div className='my-4 w-full'>
         <GrimmoryForm onBack={() => setSubPage(null)} />
+      </div>
+    );
+  if (subPage === 'local')
+    return (
+      <div className='my-4 w-full'>
+        <SubPageHeader
+          parentLabel={_('Integrations')}
+          currentLabel={_('Local Folder')}
+          description={_(
+            'Sync your library, reading progress, highlights, bookshelves, and settings through a dedicated local or Syncthing folder.',
+          )}
+          onBack={() => setSubPage(null)}
+        />
+        <LocalFolderForm />
+      </div>
+    );
+  if (subPage === 'ftp')
+    return (
+      <div className='my-4 w-full'>
+        <SubPageHeader
+          parentLabel={_('Integrations')}
+          currentLabel={_('FTP / FTPS')}
+          description={_(
+            'Sync your library, reading progress, highlights, and bookshelves with an FTP or FTPS server.',
+          )}
+          onBack={() => setSubPage(null)}
+        />
+        <FTPForm />
       </div>
     );
   if (subPage === 'webdav')
@@ -379,6 +419,16 @@ const IntegrationsPanel: React.FC = () => {
       (k) => k !== kind && (settings[settingsKeyForBackend(k)]?.syncBooks ?? false),
     );
 
+  const localConfigured = !!settings.localFolder?.folder?.trim() && isTauriAppPlatform();
+  const localStatus = getThirdPartyRowStatus(_, {
+    enabled: !!settings.localFolder?.enabled,
+    configured: localConfigured,
+    syncing: isLocalSyncing,
+    paused: cloudGate.paused,
+    lastError: localLastError,
+    syncBooks: settings.localFolder?.syncBooks ?? false,
+    booksBackedUpElsewhere: booksBackedUpBy('local'),
+  });
   const webdavConfigured = !!(settings.webdav?.serverUrl && settings.webdav?.username);
   const webdavStatus = getThirdPartyRowStatus(_, {
     enabled: !!settings.webdav?.enabled,
@@ -403,6 +453,16 @@ const IntegrationsPanel: React.FC = () => {
     lastError: s3LastError,
     syncBooks: settings.s3?.syncBooks ?? false,
     booksBackedUpElsewhere: booksBackedUpBy('s3'),
+  });
+  const ftpConfigured = !!(settings.ftp?.host && settings.ftp?.username) && isTauriAppPlatform();
+  const ftpStatus = getThirdPartyRowStatus(_, {
+    enabled: !!settings.ftp?.enabled,
+    configured: ftpConfigured,
+    syncing: isFtpSyncing,
+    paused: cloudGate.paused,
+    lastError: ftpLastError,
+    syncBooks: settings.ftp?.syncBooks ?? false,
+    booksBackedUpElsewhere: booksBackedUpBy('ftp'),
   });
   const readestStatus = getReadestCloudRowStatus(_, {
     signedIn: !!user,
@@ -543,6 +603,20 @@ const IntegrationsPanel: React.FC = () => {
               />
             )}
             <CloudProviderRow
+              icon={RiFolderLine}
+              title={_('Local Folder')}
+              status={localStatus}
+              checked={!!settings.localFolder?.enabled}
+              canToggle={canToggleCloudProvider({
+                isPremium: true,
+                isConfigured: localConfigured,
+                isEnabled: !!settings.localFolder?.enabled,
+              })}
+              onToggle={(next) => toggleCloudProvider('local', next)}
+              onOpen={() => setSubPage('local')}
+              toggleLabel={_('Sync with Local Folder')}
+            />
+            <CloudProviderRow
               icon={RiCloudLine}
               title={_('WebDAV')}
               status={webdavStatus}
@@ -569,6 +643,20 @@ const IntegrationsPanel: React.FC = () => {
               onToggle={(next) => toggleCloudProvider('s3', next)}
               onOpen={() => setSubPage('s3')}
               toggleLabel={_('Sync with S3')}
+            />
+            <CloudProviderRow
+              icon={RiHardDrive2Line}
+              title={_('FTP / FTPS')}
+              status={ftpStatus}
+              checked={!!settings.ftp?.enabled}
+              canToggle={canToggleCloudProvider({
+                isPremium: true,
+                isConfigured: ftpConfigured,
+                isEnabled: !!settings.ftp?.enabled,
+              })}
+              onToggle={(next) => toggleCloudProvider('ftp', next)}
+              onOpen={() => setSubPage('ftp')}
+              toggleLabel={_('Sync with FTP / FTPS')}
             />
           </div>
         </div>

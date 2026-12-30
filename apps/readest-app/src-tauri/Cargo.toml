@@ -46,7 +46,7 @@ minisign-verify = "0.2"
 log = "0.4"
 thiserror = "2"
 walkdir = "2"
-tokio = { version = "1", features = ["fs", "net", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "net", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["codec", "rt"] }
 futures-util = "0.3"
 futures = "0.3.31"
@@ -60,6 +60,13 @@ reqwest = { version = "0.12", default-features = false, features = [
 rustls = { version = "0.23", default-features = false, features = [
   "aws_lc_rs",
   "prefer-post-quantum",
+] }
+webpki-roots = "1"
+# FTP / FTPS sync backend (src/ftp_sync.rs). Pure-Rust MIT/Apache-2.0, zero OpenSSL,
+# sharing the workspace's rustls 0.23 + aws-lc-rs TLS provider.
+suppaftp = { version = "8", default-features = false, features = [
+  "tokio-rustls-aws-lc-rs",
+  "deprecated",
 ] }
 # `default-features = false` so the Linux CEF build (`pnpm tauri`) can pick
 # the webview runtime: tauri's defaults are spelled out here and `wry` (with

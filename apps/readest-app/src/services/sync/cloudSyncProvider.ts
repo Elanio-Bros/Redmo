@@ -20,10 +20,12 @@ import type { FileSyncBackendKind } from '@/services/sync/file/providerRegistry'
 export type CloudSyncProviderKind = 'readest' | FileSyncBackendKind;
 
 /** Settings slice key for a third-party backend kind. */
-export const settingsKeyForBackend = (kind: FileSyncBackendKind): 'webdav' | 's3' => kind;
+export const settingsKeyForBackend = (
+  kind: FileSyncBackendKind,
+): 'localFolder' | 'webdav' | 's3' | 'ftp' => (kind === 'local' ? 'localFolder' : kind);
 
 /** Providers whose saved connection the Integrations page can Forget (#7799). */
-export type ForgettableConnection = 'webdav' | 's3';
+export type ForgettableConnection = 'webdav' | 's3' | 'ftp';
 
 /**
  * Reset a provider's server address and login to the defaults. Per-device
@@ -33,27 +35,57 @@ export type ForgettableConnection = 'webdav' | 's3';
 export const withConnectionForgotten = (
   settings: SystemSettings,
   kind: ForgettableConnection,
-): SystemSettings =>
-  kind === 'webdav'
-    ? {
-        ...settings,
-        webdav: { ...settings.webdav, serverUrl: '', username: '', password: '', rootPath: '/' },
-      }
-    : {
-        ...settings,
-        s3: {
-          ...settings.s3,
-          endpoint: '',
-          region: 'auto',
-          bucket: '',
-          accessKeyId: '',
-          secretAccessKey: '',
-        },
-      };
+): SystemSettings => {
+  if (kind === 'webdav') {
+    return {
+      ...settings,
+      webdav: { ...settings.webdav, serverUrl: '', username: '', password: '', rootPath: '/' },
+    };
+  }
+  if (kind === 'ftp') {
+    return {
+      ...settings,
+      ftp: {
+        ...settings.ftp,
+        host: '',
+        port: 21,
+        username: '',
+        password: '',
+        rootPath: '/',
+        security: 'ftps-explicit',
+        allowSelfSignedCert: false,
+      },
+    };
+  }
+  return {
+    ...settings,
+    s3: {
+      ...settings.s3,
+      endpoint: '',
+      region: 'auto',
+      bucket: '',
+      accessKeyId: '',
+      secretAccessKey: '',
+      rootPath: '/',
+    },
+  };
+};
 
 /** Human-readable provider name (product names — deliberately untranslated). */
-export const cloudProviderDisplayName = (kind: CloudSyncProviderKind): string =>
-  kind === 'webdav' ? 'WebDAV' : kind === 's3' ? 'S3' : 'Readest Cloud';
+export const cloudProviderDisplayName = (kind: CloudSyncProviderKind): string => {
+  switch (kind) {
+    case 'local':
+      return 'Local Folder';
+    case 'webdav':
+      return 'WebDAV';
+    case 's3':
+      return 'S3';
+    case 'ftp':
+      return 'FTP / FTPS';
+    default:
+      return 'Readest Cloud';
+  }
+};
 
 /**
  * The third-party backends the user has switched on, in a STABLE order that
@@ -63,8 +95,10 @@ export const getEnabledFileSyncBackends = (
   settings: SystemSettings | null | undefined,
 ): FileSyncBackendKind[] => {
   const enabled: FileSyncBackendKind[] = [];
+  if (settings?.localFolder?.enabled) enabled.push('local');
   if (settings?.webdav?.enabled) enabled.push('webdav');
   if (settings?.s3?.enabled) enabled.push('s3');
+  if (settings?.ftp?.enabled) enabled.push('ftp');
   return enabled;
 };
 
@@ -181,6 +215,12 @@ export const applySyncBooksAutoEnable = (settings: SystemSettings): boolean => {
     // settings slice type intact; `settings[key] = { ...slice, syncBooks }`
     // does not typecheck when `key` is a union of literal keys.
     switch (kind) {
+      case 'local':
+        if (settings.localFolder && !settings.localFolder.syncBooks) {
+          settings.localFolder = { ...settings.localFolder, syncBooks: true };
+          changed = true;
+        }
+        break;
       case 'webdav':
         if (settings.webdav && !settings.webdav.syncBooks) {
           settings.webdav = { ...settings.webdav, syncBooks: true };
@@ -190,6 +230,12 @@ export const applySyncBooksAutoEnable = (settings: SystemSettings): boolean => {
       case 's3':
         if (settings.s3 && !settings.s3.syncBooks) {
           settings.s3 = { ...settings.s3, syncBooks: true };
+          changed = true;
+        }
+        break;
+      case 'ftp':
+        if (settings.ftp && !settings.ftp.syncBooks) {
+          settings.ftp = { ...settings.ftp, syncBooks: true };
           changed = true;
         }
         break;

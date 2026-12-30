@@ -286,6 +286,15 @@
     "allow-localsend-respond",
     "allow-localsend-cancel-receive",
     "allow-localsend-send-files",
-    "allow-localsend-cancel-send"
+    "allow-localsend-cancel-send",
+    "allow-ftp-test-connection",
+    "allow-ftp-list",
+    "allow-ftp-stat",
+    "allow-ftp-read-bytes",
+    "allow-ftp-write-bytes",
+    "allow-ftp-mkdir-p",
+    "allow-ftp-remove-dir-all",
+    "allow-ftp-upload-file",
+    "allow-ftp-download-file"
   ]
 }

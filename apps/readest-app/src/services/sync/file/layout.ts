@@ -52,6 +52,30 @@ export const SYNC_BOOK_ARTICLES_DIR = 'articles';
 export const SYNC_FONTS_FILE = 'fonts.json';
 export const SYNC_FONTS_DIR = 'fonts';
 
+// Device-scoped conflict-free layout (Phase 4):
+//   <rootPath>/Readest/
+//     devices/<deviceId>/
+//       library.json
+//       books/<hash>.json
+//       bookshelves.json
+//       settings.json
+//       vocabulary.json
+//       fonts.json
+//       dictionaries.json
+//     blobs/
+//       books/<hash>/<filename>
+//       covers/<hash>.png
+//       fonts/<contentId>/<filename>
+//       dictionaries/<contentId>/<filename>
+export const SYNC_DEVICES_DIR = 'devices';
+export const SYNC_BLOBS_DIR = 'blobs';
+export const SYNC_COVERS_DIR = 'covers';
+export const SYNC_BOOKSHELVES_FILE = 'bookshelves.json';
+export const SYNC_SETTINGS_FILE = 'settings.json';
+export const SYNC_VOCABULARY_FILE = 'vocabulary.json';
+export const SYNC_DICTIONARIES_FILE = 'dictionaries.json';
+export const SYNC_DICTIONARIES_DIR = 'dictionaries';
+
 /**
  * Normalise the user-entered rootPath so the rest of the code can rely on
  * a leading slash and no trailing slash (root = "/").
@@ -125,9 +149,73 @@ export const buildBookFileName = (book: Book): string => {
 export const buildBookFilePath = (rootPath: string, book: Book): string =>
   join(buildBookDirPath(rootPath, book.hash), buildBookFileName(book));
 
-/** Absolute path of the book cover image. */
+/** Absolute path of the book cover image (legacy path). */
 export const buildBookCoverPath = (rootPath: string, bookHash: string): string =>
   join(buildBookDirPath(rootPath, bookHash), SYNC_BOOK_COVER_FILE);
+
+// ── Device-scoped layout builders ────────────────────────────────────────────
+
+/** Absolute path of the `devices/` root directory under `<rootPath>/Readest`. */
+export const buildDevicesDirPath = (rootPath: string): string =>
+  join(buildBasePath(rootPath), SYNC_DEVICES_DIR);
+
+/** Absolute path of one device's namespace (`devices/<deviceId>`). */
+export const buildDeviceDirPath = (rootPath: string, deviceId: string): string =>
+  join(buildDevicesDirPath(rootPath), deviceId);
+
+/** Absolute path of a device's library index (`devices/<deviceId>/library.json`). */
+export const buildDeviceLibraryPath = (rootPath: string, deviceId: string): string =>
+  join(buildDeviceDirPath(rootPath, deviceId), SYNC_LIBRARY_FILE);
+
+/** Absolute path of a device's per-book state directory (`devices/<deviceId>/books`). */
+export const buildDeviceBooksDirPath = (rootPath: string, deviceId: string): string =>
+  join(buildDeviceDirPath(rootPath, deviceId), SYNC_BOOKS_DIR);
+
+/** Absolute path of a device's per-book progress + notes (`devices/<deviceId>/books/<hash>.json`). */
+export const buildDeviceBookPath = (rootPath: string, deviceId: string, bookHash: string): string =>
+  join(buildDeviceBooksDirPath(rootPath, deviceId), `${bookHash}.json`);
+
+/** Absolute path of a device's bookshelves snapshot (`devices/<deviceId>/bookshelves.json`). */
+export const buildDeviceBookshelvesPath = (rootPath: string, deviceId: string): string =>
+  join(buildDeviceDirPath(rootPath, deviceId), SYNC_BOOKSHELVES_FILE);
+
+/** Absolute path of a device's sanitized settings (`devices/<deviceId>/settings.json`). */
+export const buildDeviceSettingsPath = (rootPath: string, deviceId: string): string =>
+  join(buildDeviceDirPath(rootPath, deviceId), SYNC_SETTINGS_FILE);
+
+/** Absolute path of a device's vocabulary entries (`devices/<deviceId>/vocabulary.json`). */
+export const buildDeviceVocabularyPath = (rootPath: string, deviceId: string): string =>
+  join(buildDeviceDirPath(rootPath, deviceId), SYNC_VOCABULARY_FILE);
+
+/** Absolute path of a device's custom fonts manifest (`devices/<deviceId>/fonts.json`). */
+export const buildDeviceFontsPath = (rootPath: string, deviceId: string): string =>
+  join(buildDeviceDirPath(rootPath, deviceId), SYNC_FONTS_FILE);
+
+/** Absolute path of a device's local dictionaries manifest (`devices/<deviceId>/dictionaries.json`). */
+export const buildDeviceDictionariesPath = (rootPath: string, deviceId: string): string =>
+  join(buildDeviceDirPath(rootPath, deviceId), SYNC_DICTIONARIES_FILE);
+
+// ── Immutable content-addressed blobs ────────────────────────────────────────
+
+/** Absolute path of the immutable book blob directory (`blobs/books/<hash>`). */
+export const buildBlobBookDirPath = (rootPath: string, bookHash: string): string =>
+  join(buildBasePath(rootPath), SYNC_BLOBS_DIR, SYNC_BOOKS_DIR, bookHash);
+
+/** Absolute path of the immutable book binary (`blobs/books/<hash>/<filename>`). */
+export const buildBlobBookFilePath = (rootPath: string, book: Book): string =>
+  join(buildBlobBookDirPath(rootPath, book.hash), buildBookFileName(book));
+
+/** Absolute path of the immutable book cover (`blobs/covers/<hash>.png`). */
+export const buildBlobCoverPath = (rootPath: string, bookHash: string): string =>
+  join(buildBasePath(rootPath), SYNC_BLOBS_DIR, SYNC_COVERS_DIR, `${bookHash}.png`);
+
+/** Absolute path of an immutable font blob dir (`blobs/fonts/<contentId>`). */
+export const buildBlobFontDirPath = (rootPath: string, contentId: string): string =>
+  join(buildBasePath(rootPath), SYNC_BLOBS_DIR, SYNC_FONTS_DIR, contentId);
+
+/** Absolute path of an immutable dictionary blob dir (`blobs/dictionaries/<contentId>`). */
+export const buildBlobDictionaryDirPath = (rootPath: string, contentId: string): string =>
+  join(buildBasePath(rootPath), SYNC_BLOBS_DIR, SYNC_DICTIONARIES_DIR, contentId);
 
 /**
  * Walk the parents of an absolute path, top-down, so callers can

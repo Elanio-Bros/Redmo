@@ -47,6 +47,17 @@ vi.mock('@/services/sync/file/engine', () => ({
   }),
 }));
 
+vi.mock('@/services/sync/file/deviceScopedSync', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/sync/file/deviceScopedSync')>();
+  return {
+    ...actual,
+    createAppDeviceSyncAdapter: vi.fn(() => ({}) as never),
+    runDeviceScopedSync: vi.fn((_provider: unknown, _adapter: unknown, books: unknown, opts: unknown) =>
+      syncLibrary(books, opts),
+    ),
+  };
+});
+
 vi.mock('@/services/environment', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/environment')>()),
   isWebAppPlatform: vi.fn(() => false),

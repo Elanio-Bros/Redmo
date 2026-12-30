@@ -6,6 +6,7 @@ import { useTranslation, type TranslationFunc } from '@/hooks/useTranslation';
 import { useSettingsStore } from '@/store/settingsStore';
 import { eventDispatcher } from '@/utils/event';
 import { FileSyncError } from '@/services/sync/file/provider';
+import { buildBasePath } from '@/services/sync/file/layout';
 import { createS3Provider } from '@/services/sync/providers/s3/S3Provider';
 import { SectionTitle } from '../primitives';
 import FileSyncForm from './FileSyncForm';
@@ -64,6 +65,7 @@ const S3Form: React.FC = () => {
   const [bucket, setBucket] = useState(stored?.bucket || '');
   const [accessKeyId, setAccessKeyId] = useState(stored?.accessKeyId || '');
   const [secretAccessKey, setSecretAccessKey] = useState(stored?.secretAccessKey || '');
+  const [rootPath, setRootPath] = useState(stored?.rootPath || '/');
   const [isConnecting, setIsConnecting] = useState(false);
   const [isForgetting, setIsForgetting] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
@@ -78,6 +80,7 @@ const S3Form: React.FC = () => {
     setBucket('');
     setAccessKeyId('');
     setSecretAccessKey('');
+    setRootPath('/');
     setShowSecret(false);
   }, [hasSavedConnection]);
 
@@ -92,11 +95,12 @@ const S3Form: React.FC = () => {
       bucket: bucket.trim(),
       accessKeyId: accessKeyId.trim(),
       secretAccessKey: secretAccessKey.trim(),
+      rootPath: rootPath.trim() || '/',
     };
     try {
       // One signed listing under the sync namespace validates endpoint,
       // bucket, and keys in a single round-trip (empty result included).
-      await createS3Provider(draft).list('/Readest');
+      await createS3Provider(draft).list(buildBasePath(draft.rootPath));
     } catch (e) {
       eventDispatcher.dispatch('toast', {
         type: 'error',
@@ -150,7 +154,12 @@ const S3Form: React.FC = () => {
   if (isActive) {
     return (
       <div className='space-y-5'>
-        <FileSyncForm kind='s3' stored={stored} persist={persistS3} />
+        <FileSyncForm
+          kind='s3'
+          stored={stored}
+          persist={persistS3}
+          syncFolderPath={`${stored.bucket}${buildBasePath(stored.rootPath || '/')}`}
+        />
 
         <div className='flex justify-end'>
           <button
@@ -276,6 +285,22 @@ const S3Form: React.FC = () => {
             )}
           </button>
         </div>
+      </div>
+
+      <div className='space-y-1.5'>
+        <SectionTitle as='label' htmlFor='s3-root-path' className='block'>
+          {_('Remote Sync Folder')}
+        </SectionTitle>
+        <input
+          id='s3-root-path'
+          type='text'
+          placeholder='/'
+          dir='ltr'
+          className='input eink-bordered settings-content h-11 w-full focus:outline-hidden rtl:text-right'
+          spellCheck='false'
+          value={rootPath}
+          onChange={(e) => setRootPath(e.target.value)}
+        />
       </div>
 
       <div className='flex items-center justify-end gap-2 pt-1'>

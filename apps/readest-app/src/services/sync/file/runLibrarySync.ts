@@ -4,7 +4,7 @@ import { formatSyncFailure } from './syncResult';
 import type { Book } from '@/types/book';
 import { recordFlow } from '@/services/sync/dataFlow/log';
 import type { FlowDirection, FlowKind } from '@/services/sync/dataFlow/types';
-import type { EnvConfigType } from '@/services/environment';
+import { isTauriAppPlatform, type EnvConfigType } from '@/services/environment';
 import type { ProgressHandler } from '@/utils/transfer';
 import type { TranslationFunc } from '@/hooks/useTranslation';
 import type { SystemSettings } from '@/types/settings';
@@ -24,7 +24,16 @@ import {
 } from '@/services/sync/file/providerRegistry';
 import { createAppLocalStore } from '@/services/sync/file/appLocalStore';
 import { FileSyncEngine, type SyncLibraryResult } from '@/services/sync/file/engine';
-import { downloadFont, syncFonts } from '@/services/sync/file/fonts';
+import {
+  createAppDeviceSyncAdapter,
+  pushBlobBookCover,
+  pushBlobBookFile,
+  resolveSyncCategories,
+  runDeviceScopedSync,
+} from '@/services/sync/file/deviceScopedSync';
+import { buildBlobBookFilePath, buildBlobFontDirPath } from '@/services/sync/file/layout';
+import { downloadFont } from '@/services/sync/file/fonts';
+import { getFilename } from '@/utils/path';
 
 /**
  * Whether a backend's transport can work at all right now. Web Google Drive
@@ -40,7 +49,12 @@ import { downloadFont, syncFonts } from '@/services/sync/file/fonts';
  * Windows/Android/web device via a settings backup restore, and only the
  * iOS/macOS Tauri apps can reach a ubiquity container.
  */
-export const canBackendRun = (_kind: FileSyncBackendKind): boolean => true;
+export const canBackendRun = (kind: FileSyncBackendKind): boolean => {
+  if (kind === 'local' || kind === 'ftp') {
+    return isTauriAppPlatform();
+  }
+  return true;
+};
 
 /**
  * The enabled backends that can ACTUALLY sync right now — {@link
@@ -54,21 +68,6 @@ export const getReadyFileSyncBackends = (
   plan?: UserPlan,
 ): FileSyncBackendKind[] =>
   getActiveFileSyncBackends(settings, plan).filter((k) => canBackendRun(k));
-
-/** Build one backend's engine, or null when it cannot run here. */
-const buildEngine = async (
-  envConfig: EnvConfigType,
-  kind: FileSyncBackendKind,
-  parentTransferId?: string,
-): Promise<FileSyncEngine | null> => {
-  if (!canBackendRun(kind)) return null;
-  const settings = useSettingsStore.getState().settings;
-  const appService = await envConfig.getAppService();
-  const fileProvider = await createFileSyncProvider(kind, settings, parentTransferId);
-  if (!fileProvider) return null;
-  const store = createAppLocalStore({ appService, settings, envConfig });
-  return new FileSyncEngine(fileProvider, store);
-};
 
 const bookFile = (connector: FileSyncBackendKind, direction: FlowDirection) =>
   ({ connector, direction, kind: 'books' }) as const;
@@ -101,10 +100,11 @@ const syncOneBackend = async (
   kind: FileSyncBackendKind,
   _: TranslationFunc,
 ): Promise<SyncLibraryResult | null> => {
+  if (!canBackendRun(kind)) return null;
   const appService = await envConfig.getAppService();
   const current = useSettingsStore.getState().settings;
-  const engine = await buildEngine(envConfig, kind);
-  if (!engine) return null;
+  const provider = await createFileSyncProvider(kind, current);
+  if (!provider) return null;
 
   const key = settingsKeyForBackend(kind);
   const ps = current[key];
@@ -117,33 +117,35 @@ const syncOneBackend = async (
   }
 
   const strategy = ps?.strategy === 'prompt' ? 'silent' : (ps?.strategy ?? 'silent');
-  const result = await engine.syncLibrary(useLibraryStore.getState().library, {
-    strategy,
-    syncBooks: ps?.syncBooks ?? false,
-    fullSync: false,
-    concurrency: 6,
-    deviceId,
-    onProgress: ({ index, total, action }) => {
-      const label = action === 'downloading' ? _('Downloading') : _('Uploading');
-      useFileSyncStore
-        .getState()
-        .updateProgress(
-          kind,
-          _('{{action}} {{n}} / {{total}}', { action: label, n: index + 1, total }),
-        );
-    },
+  const categories = resolveSyncCategories(ps);
+  const adapter = createAppDeviceSyncAdapter({
+    appService,
+    settings: useSettingsStore.getState().settings,
+    envConfig,
   });
 
+  const result = await runDeviceScopedSync(
+    provider,
+    adapter,
+    useLibraryStore.getState().library,
+    {
+      strategy,
+      categories,
+      concurrency: 6,
+      deviceId,
+      onProgress: ({ index, total, action }) => {
+        const label = action === 'downloading' ? _('Downloading') : _('Uploading');
+        useFileSyncStore
+          .getState()
+          .updateProgress(
+            kind,
+            _('{{action}} {{n}} / {{total}}', { action: label, n: index + 1, total }),
+          );
+      },
+    },
+  );
+
   recordLibraryPass(kind, result);
-  // Custom fonts ride the same pass (#7793); a font failure is not a library one.
-  if (ps?.syncFonts !== false) {
-    try {
-      const provider = await createFileSyncProvider(kind, useSettingsStore.getState().settings);
-      if (provider) await syncFonts(envConfig, provider, strategy);
-    } catch (e) {
-      console.warn('[cloudSync] font sync failed', kind, e);
-    }
-  }
   if (!result.failures && !result.indexPushFailed) {
     const latest = useSettingsStore.getState().settings;
     const next = { ...latest, [key]: { ...latest[key], lastSyncedAt: Date.now() } };
@@ -232,20 +234,33 @@ export const runFileLibrarySyncPass = async (
  * caller's job.
  */
 export const runFileBookUpload = async (envConfig: EnvConfigType, book: Book): Promise<boolean> => {
-  const backends = getActiveFileSyncBackends(useSettingsStore.getState().settings);
+  const settings = useSettingsStore.getState().settings;
+  const appService = await envConfig.getAppService();
+  const backends = getActiveFileSyncBackends(settings);
   let anyUploaded = false;
   for (const kind of backends) {
+    if (!canBackendRun(kind)) continue;
     try {
-      const engine = await buildEngine(envConfig, kind);
-      if (!engine) continue;
-      const result = await engine.pushBookFile(book);
+      const provider = await createFileSyncProvider(kind, settings);
+      if (!provider) continue;
+      const store = createAppLocalStore({ appService, settings, envConfig });
+      const result =
+        typeof provider.head === 'function'
+          ? await pushBlobBookFile(provider, store, book)
+          : await new FileSyncEngine(provider, store).pushBookFile(book);
       if (result.uploaded) recordFlow({ ...bookFile(kind, 'push'), bookTitle: book.title });
       if (!result.uploaded && result.reason !== 'remote-matches') continue;
       anyUploaded = true;
-      try {
-        await engine.pushBookCover(book);
-      } catch (e) {
-        console.warn('[cloudSync] book cover upload failed', kind, book.hash, e);
+      if (settings[settingsKeyForBackend(kind)]?.syncCovers !== false) {
+        try {
+          if (typeof provider.head === 'function') {
+            await pushBlobBookCover(provider, store, book);
+          } else {
+            await new FileSyncEngine(provider, store).pushBookCover(book);
+          }
+        } catch (e) {
+          console.warn('[cloudSync] book cover upload failed', kind, book.hash, e);
+        }
       }
     } catch (e) {
       console.warn('[cloudSync] book upload failed', kind, book.hash, e);
@@ -272,12 +287,38 @@ export const runFileBookDownload = async (
   onProgress?: ProgressHandler,
   parentTransferId?: string,
 ): Promise<boolean> => {
-  const backends = getActiveFileSyncBackends(useSettingsStore.getState().settings);
+  const settings = useSettingsStore.getState().settings;
+  const appService = await envConfig.getAppService();
+  const backends = getActiveFileSyncBackends(settings);
   for (const kind of backends) {
+    if (!canBackendRun(kind)) continue;
     try {
-      const engine = await buildEngine(envConfig, kind, parentTransferId);
-      if (!engine) continue;
-      if (!(await engine.downloadBookFile(book, onProgress))) continue;
+      const provider = await createFileSyncProvider(kind, settings, parentTransferId);
+      if (!provider) continue;
+      const store = createAppLocalStore({ appService, settings, envConfig });
+
+      // Try device-scoped immutable blob path first, then legacy per-book path.
+      const blobPath = buildBlobBookFilePath(provider.rootPath, book);
+      let downloaded = false;
+      if (typeof provider.head === 'function' && (await provider.head(blobPath))) {
+        if (provider.downloadStream) {
+          const destPath = await store.prepareLocalBookPath(book);
+          downloaded = await provider.downloadStream(blobPath, destPath, onProgress);
+        }
+        if (!downloaded && typeof provider.readBinary === 'function') {
+          const bytes = await provider.readBinary(blobPath);
+          if (bytes) {
+            await store.saveBookFile(book, bytes);
+            downloaded = true;
+          }
+        }
+      }
+      if (!downloaded) {
+        const engine = new FileSyncEngine(provider, store);
+        downloaded = await engine.downloadBookFile(book, onProgress);
+      }
+      if (!downloaded) continue;
+
       recordFlow({ ...bookFile(kind, 'pull'), bookTitle: book.title });
       book.downloadedAt = Date.now();
       if (!book.coverDownloadedAt) book.coverDownloadedAt = Date.now();
@@ -312,7 +353,21 @@ export const runFileFontDownload = async (
     if ((settings[settingsKeyForBackend(kind)]?.syncFonts === false) !== syncFontsOff) continue;
     try {
       const provider = await createFileSyncProvider(kind, settings);
-      if (!provider || !(await downloadFont(provider, appService, font))) continue;
+      if (!provider) continue;
+      let fetched = false;
+      if (font.contentId && font.bundleDir && typeof provider.readBinary === 'function') {
+        const blobPath = `${buildBlobFontDirPath(provider.rootPath, font.contentId)}/${getFilename(font.path)}`;
+        const blobBytes = await provider.readBinary(blobPath);
+        if (blobBytes) {
+          await appService.createDir(font.bundleDir, 'Fonts', true);
+          await appService.writeFile(font.path, 'Fonts', blobBytes);
+          fetched = true;
+        }
+      }
+      if (!fetched) {
+        fetched = await downloadFont(provider, appService, font);
+      }
+      if (!fetched) continue;
       await useCustomFontStore.getState().activateFontByContentId(envConfig, font.contentId!);
       return true;
     } catch (e) {

@@ -49,6 +49,7 @@ mod epub_parser;
 #[cfg(desktop)]
 mod file_reveal;
 mod font_preview;
+mod ftp_sync;
 #[cfg(all(target_os = "linux", any(feature = "cef", test)))]
 mod linux_display;
 #[cfg(all(target_os = "linux", any(feature = "cef", test)))]
@@ -769,6 +770,15 @@ pub fn run() {
             neutts::neutts_uninstall,
             neutts::neutts_synthesize,
             neutts::neutts_unload,
+            ftp_sync::ftp_test_connection,
+            ftp_sync::ftp_list,
+            ftp_sync::ftp_stat,
+            ftp_sync::ftp_read_bytes,
+            ftp_sync::ftp_write_bytes,
+            ftp_sync::ftp_mkdir_p,
+            ftp_sync::ftp_remove_dir_all,
+            ftp_sync::ftp_upload_file,
+            ftp_sync::ftp_download_file,
         ])
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_persisted_scope::init())

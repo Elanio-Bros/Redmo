@@ -10,6 +10,8 @@ import {
   RiCloudFill,
   RiCloudLine,
   RiDatabase2Line,
+  RiFolderLine,
+  RiHardDrive2Line,
   RiHeadphoneLine,
   RiMarkdownLine,
   RiPlanetLine,
@@ -59,8 +61,10 @@ const ICONS: Record<ConnectorId, React.ElementType> = {
   opds: RiRssLine,
   localsend: RiWifiLine,
   send: RiSendPlaneLine,
+  local: RiFolderLine,
   webdav: RiCloudLine,
   s3: RiDatabase2Line,
+  ftp: RiHardDrive2Line,
 };
 
 const HEALTH_ICONS = { ok: RiCheckLine, failed: RiAlertLine, unknown: RiSubtractLine };

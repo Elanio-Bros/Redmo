@@ -133,6 +133,7 @@ const inFlightPasses = new Set<Promise<void>>();
 const FORGOTTEN_CONNECTION_MARKERS: Record<ForgettableConnection, string> = {
   webdav: 'serverUrl',
   s3: 'endpoint',
+  ftp: 'host',
 };
 
 /**
@@ -583,6 +584,9 @@ const mergeSettings = (current: SystemSettings, patch: Partial<SystemSettings>):
     // Spread-with-current preserves them when the remote updates the synced
     // connection fields.
     out.s3 = { ...current.s3, ...patch.s3 };
+  }
+  if (patch.ftp) {
+    out.ftp = { ...current.ftp, ...patch.ftp };
   }
   if (patch.dictionarySettings) {
     // `defaultProviderId` (last-used tab) is per-device — not in the

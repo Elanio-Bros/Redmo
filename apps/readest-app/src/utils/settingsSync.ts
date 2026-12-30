@@ -45,8 +45,10 @@ const getTabChannel = () => {
  * switch could win and silently flip the selection back).
  */
 export interface CloudSyncProviderFlags {
+  localFolder?: { enabled: boolean; providerSelectedAt?: number };
   webdav: { enabled: boolean; providerSelectedAt?: number };
   s3?: { enabled: boolean; providerSelectedAt?: number };
+  ftp?: { enabled: boolean; providerSelectedAt?: number };
   readestCloud?: { enabled?: boolean; disabledAt?: number };
 }
 
@@ -104,14 +106,26 @@ export const mergeSyncedGlobalSettings = (
   merged.neodb = keepLocal(fromDisk.neodb, local.neodb, ['lastSyncedAt']);
   // The provider selection changes only with a provider switch (below).
   const providerFields = ['enabled', 'providerSelectedAt', 'lastSyncedAt'] as const;
+  if (fromDisk.localFolder && local.localFolder) {
+    merged.localFolder = keepLocal(fromDisk.localFolder, local.localFolder, providerFields);
+  }
   merged.webdav = keepLocal(fromDisk.webdav, local.webdav, providerFields);
   merged.s3 = keepLocal(fromDisk.s3, local.s3, providerFields);
+  if (fromDisk.ftp && local.ftp) {
+    merged.ftp = keepLocal(fromDisk.ftp, local.ftp, providerFields);
+  }
   merged.readestCloud = local.readestCloud;
   merged.bookshelves = mergeBookshelfStates(local.bookshelves, fromDisk.bookshelves);
   if (payload.cloudSyncProviders) {
+    if (payload.cloudSyncProviders.localFolder) {
+      merged.localFolder = { ...merged.localFolder, ...payload.cloudSyncProviders.localFolder };
+    }
     merged.webdav = { ...merged.webdav, ...payload.cloudSyncProviders.webdav };
     if (payload.cloudSyncProviders.s3) {
       merged.s3 = { ...merged.s3, ...payload.cloudSyncProviders.s3 };
+    }
+    if (payload.cloudSyncProviders.ftp) {
+      merged.ftp = { ...merged.ftp, ...payload.cloudSyncProviders.ftp };
     }
     if (payload.cloudSyncProviders.readestCloud) {
       merged.readestCloud = {
@@ -149,6 +163,10 @@ export const broadcastGlobalSettings = async (
     };
     if (opts.includeCloudSyncProviders) {
       payload.cloudSyncProviders = {
+        localFolder: {
+          enabled: !!settings.localFolder?.enabled,
+          providerSelectedAt: settings.localFolder?.providerSelectedAt,
+        },
         webdav: {
           enabled: !!settings.webdav?.enabled,
           providerSelectedAt: settings.webdav?.providerSelectedAt,
@@ -156,6 +174,10 @@ export const broadcastGlobalSettings = async (
         s3: {
           enabled: !!settings.s3?.enabled,
           providerSelectedAt: settings.s3?.providerSelectedAt,
+        },
+        ftp: {
+          enabled: !!settings.ftp?.enabled,
+          providerSelectedAt: settings.ftp?.providerSelectedAt,
         },
       };
       if (settings.readestCloud) {

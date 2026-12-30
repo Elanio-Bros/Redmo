@@ -11,6 +11,7 @@ import {
   WebDAVConnectResult,
 } from '@/services/sync/providers/webdav/client';
 import { buildWebDAVConnectSettings } from '@/services/sync/providers/webdav/connectSettings';
+import { buildBasePath } from '@/services/sync/file/layout';
 import { SectionTitle } from '../primitives';
 import FileSyncForm from './FileSyncForm';
 import WebDAVBrowsePane from './WebDAVBrowsePane';
@@ -140,7 +141,12 @@ const WebDAVForm: React.FC = () => {
   if (isActive) {
     return (
       <div className='space-y-5'>
-        <FileSyncForm kind='webdav' stored={stored} persist={persistWebdav} />
+        <FileSyncForm
+          kind='webdav'
+          stored={stored}
+          persist={persistWebdav}
+          syncFolderPath={buildBasePath(stored.rootPath || '/')}
+        />
 
         <WebDAVBrowsePane settings={stored} onUpdateSettings={persistWebdav} />
 

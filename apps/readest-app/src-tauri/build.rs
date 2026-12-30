@@ -102,6 +102,15 @@ fn main() {
             "localsend_cancel_receive",
             "localsend_send_files",
             "localsend_cancel_send",
+            "ftp_test_connection",
+            "ftp_list",
+            "ftp_stat",
+            "ftp_read_bytes",
+            "ftp_write_bytes",
+            "ftp_mkdir_p",
+            "ftp_remove_dir_all",
+            "ftp_upload_file",
+            "ftp_download_file",
         ])),
     )
     .expect("failed to run tauri-build");

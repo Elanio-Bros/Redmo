@@ -36,6 +36,7 @@
 import { AwsClient } from 'aws4fetch';
 import { bufferedTauriFetch } from '@/services/sync/providers/bufferedFetch';
 import { isTauriAppPlatform } from '@/services/environment';
+import { normalizeRoot } from '@/services/sync/file/layout';
 import { tauriDownload, tauriUpload } from '@/utils/transfer';
 import type { ProgressHandler } from '@/utils/transfer';
 import {
@@ -55,6 +56,8 @@ export interface S3ProviderConfig {
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
+  /** Optional dedicated root prefix inside the bucket (defaults to `/`). */
+  rootPath?: string;
 }
 
 /** Injected `fetch`, typed to what the provider uses (string URL + init). */
@@ -187,7 +190,7 @@ const textOf = (parent: Element | Document, tag: string): string | undefined =>
   parent.getElementsByTagName(tag)[0]?.textContent ?? undefined;
 
 class S3ProviderImpl {
-  readonly rootPath = '/';
+  readonly rootPath: string;
 
   private readonly client: AwsClient;
   private readonly baseUrl: string;
@@ -197,6 +200,7 @@ class S3ProviderImpl {
     private readonly fetchFn: S3FetchFn,
     private readonly sleep: S3SleepFn = defaultSleep,
   ) {
+    this.rootPath = normalizeRoot(config.rootPath);
     this.client = new AwsClient({
       service: 's3',
       region: config.region || 'auto',

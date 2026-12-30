@@ -18,10 +18,17 @@ import { isFeedBook } from '@/services/rss/feedBookUrl';
 import { lacksArticle } from '@/services/rss/feedReader';
 import { awaitsFeedUpdate, showFeedUpdate } from '../utils/feedUpdate';
 import { FileSyncEngine } from '@/services/sync/file/engine';
+import {
+  pushBlobBookCover,
+  pushBlobBookFile,
+  pushDeviceBookConfig,
+  readMergedPeerBookConfig,
+} from '@/services/sync/file/deviceScopedSync';
 import { configChanged, mergeBookConfig } from '@/services/sync/file/merge';
 import type { RemoteBookConfig } from '@/services/sync/file/wire';
-import { FileSyncError } from '@/services/sync/file/provider';
+import { FileSyncError, type FileSyncProvider } from '@/services/sync/file/provider';
 import { createAppLocalStore } from '@/services/sync/file/appLocalStore';
+import type { LocalStore } from '@/services/sync/file/localStore';
 import {
   createFileSyncProvider,
   type FileSyncBackendKind,
@@ -224,11 +231,17 @@ export const useFileSync = (bookKey: string) => {
         // branch's settings slice type intact; `next[key] = { ...slice, ts }`
         // does not typecheck when `key` is a union of literal keys.
         switch (kind) {
+          case 'local':
+            next = { ...next, localFolder: { ...next.localFolder, lastSyncedAt: ts } };
+            break;
           case 'webdav':
             next = { ...next, webdav: { ...next.webdav, lastSyncedAt: ts } };
             break;
           case 's3':
             next = { ...next, s3: { ...next.s3, lastSyncedAt: ts } };
+            break;
+          case 'ftp':
+            next = { ...next, ftp: { ...next.ftp, lastSyncedAt: ts } };
             break;
         }
       }
@@ -243,17 +256,26 @@ export const useFileSync = (bookKey: string) => {
   // settings (not the whole settings object) so a `lastSyncedAt` write doesn't
   // rebuild it — which for Drive would re-probe the keychain on every push.
   const engineKey = useMemo(() => {
+    const l = settings.localFolder;
     const w = settings.webdav;
     const c = settings.s3;
+    const f = settings.ftp;
     return [
       activeKindsKey,
+      `local:${l?.folder}`,
       `webdav:${w?.serverUrl}:${w?.username}:${w?.password}:${w?.rootPath}`,
-      `s3:${c?.endpoint}:${c?.region}:${c?.bucket}:${c?.accessKeyId}:${c?.secretAccessKey}`,
+      `s3:${c?.endpoint}:${c?.region}:${c?.bucket}:${c?.accessKeyId}:${c?.secretAccessKey}:${c?.rootPath}`,
+      `ftp:${f?.host}:${f?.port}:${f?.username}:${f?.password}:${f?.rootPath}:${f?.security}:${f?.allowSelfSignedCert}`,
     ].join('|');
-  }, [activeKindsKey, settings.webdav, settings.s3]);
+  }, [activeKindsKey, settings.localFolder, settings.webdav, settings.s3, settings.ftp]);
 
   const [engines, setEngines] = useState<
-    Array<{ kind: FileSyncBackendKind; engine: FileSyncEngine }>
+    Array<{
+      kind: FileSyncBackendKind;
+      provider: FileSyncProvider;
+      store: LocalStore;
+      engine: FileSyncEngine;
+    }>
   >([]);
   useEffect(() => {
     let cancelled = false;
@@ -261,7 +283,12 @@ export const useFileSync = (bookKey: string) => {
     if (!appService || activeKinds.length === 0) return;
     (async () => {
       const current = useSettingsStore.getState().settings;
-      const built: Array<{ kind: FileSyncBackendKind; engine: FileSyncEngine }> = [];
+      const built: Array<{
+        kind: FileSyncBackendKind;
+        provider: FileSyncProvider;
+        store: LocalStore;
+        engine: FileSyncEngine;
+      }> = [];
       for (const kind of activeKinds) {
         // Same transport gate the library pass uses — an expired web Drive token
         // would otherwise abort every push and pull with a terminal AUTH_FAILED.
@@ -269,7 +296,7 @@ export const useFileSync = (bookKey: string) => {
         const provider = await createFileSyncProvider(kind, current);
         if (!provider) continue;
         const store = createAppLocalStore({ appService, settings: current, envConfig });
-        built.push({ kind, engine: new FileSyncEngine(provider, store) });
+        built.push({ kind, provider, store, engine: new FileSyncEngine(provider, store) });
       }
       if (!cancelled) setEngines(built);
     })();
@@ -323,7 +350,7 @@ export const useFileSync = (bookKey: string) => {
 
     const pushedKinds: FileSyncBackendKind[] = [];
     let isWaiting = false;
-    for (const { kind, engine } of engines) {
+    for (const { kind, provider, engine } of engines) {
       if (!allowsPush(kind)) continue;
       const ps = sliceFor(kind);
       const wantProgress = ps?.syncProgress ?? true;
@@ -338,7 +365,14 @@ export const useFileSync = (bookKey: string) => {
         continue;
       }
       try {
-        await engine.pushBookConfig(book, config, ensureDeviceId(kind));
+        if (typeof provider.writeText === 'function') {
+          await pushDeviceBookConfig(provider, book, config, ensureDeviceId(kind), {
+            syncProgress: wantProgress,
+            syncNotes: wantNotes,
+          });
+        } else {
+          await engine.pushBookConfig(book, config, ensureDeviceId(kind));
+        }
         recordFlow({ ...flowOf(kind, wantProgress), direction: 'push', bookTitle: book.title });
         // This backend's session is proven live — clear its own expired-auth
         // notice without touching a sibling's (still-expired) one.
@@ -382,13 +416,16 @@ export const useFileSync = (bookKey: string) => {
     const book = getBookData(bookKey)?.book;
     if (!book) return;
     const uploadedKinds: FileSyncBackendKind[] = [];
-    for (const { kind, engine } of engines) {
+    for (const { kind, provider, store, engine } of engines) {
       if (!allowsPush(kind)) continue;
       if (!(sliceFor(kind)?.syncBooks ?? false)) continue;
       if (fileSyncedRef.current.has(kind)) continue;
       fileSyncedRef.current.add(kind);
       try {
-        const result = await engine.pushBookFile(book);
+        const result =
+          typeof provider.head === 'function'
+            ? await pushBlobBookFile(provider, store, book)
+            : await engine.pushBookFile(book);
         if (result.uploaded) uploadedKinds.push(kind);
         recordFlow({
           connector: kind,
@@ -432,18 +469,23 @@ export const useFileSync = (bookKey: string) => {
     if (!isReady) return;
     const book = getBookData(bookKey)?.book;
     if (!book) return;
-    for (const { kind, engine } of engines) {
+    for (const { kind, provider, store, engine } of engines) {
       if (!allowsPush(kind)) continue;
+      if (!(sliceFor(kind)?.syncCovers ?? true)) continue;
       if (coverSyncedRef.current.has(kind)) continue;
       coverSyncedRef.current.add(kind);
       try {
-        await engine.pushBookCover(book);
+        if (typeof provider.head === 'function') {
+          await pushBlobBookCover(provider, store, book);
+        } else {
+          await engine.pushBookCover(book);
+        }
       } catch (e) {
         coverSyncedRef.current.delete(kind);
         handleSyncError(kind, 'file sync cover push failed', e);
       }
     }
-  }, [isReady, engines, bookKey, getBookData, allowsPush, handleSyncError]);
+  }, [isReady, engines, bookKey, getBookData, allowsPush, sliceFor, handleSyncError]);
 
   /**
    * Download every enabled backend's config, then merge against the current
@@ -474,14 +516,17 @@ export const useFileSync = (bookKey: string) => {
       wantNotes: boolean;
       remote: RemoteBookConfig | null;
     }[] = [];
-    for (const { kind, engine } of engines) {
+    for (const { kind, provider, engine } of engines) {
       if (!allowsPull(kind)) continue;
       const ps = sliceFor(kind);
       const wantProgress = ps?.syncProgress ?? true;
       const wantNotes = ps?.syncNotes ?? true;
       if (!wantProgress && !wantNotes) continue;
       try {
-        const remote = await engine.readBookConfig(book);
+        const remote =
+          typeof provider.readText === 'function'
+            ? await readMergedPeerBookConfig(provider, book, ensureDeviceId(kind))
+            : await engine.readBookConfig(book);
         lastPulledAtRef.current = Date.now();
         authNotifiedRef.current.delete(kind);
         pulled.push({ kind, engine, wantProgress, wantNotes, remote });
