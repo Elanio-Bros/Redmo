@@ -3589,5 +3589,9 @@
   "{{count}} note(s)": "{{count}} nota(s)",
   "Jump to Passage": "Ir para o trecho",
   "With notes": "Com notas",
-  "Clear filters": "Limpar filtros"
+  "Clear filters": "Limpar filtros",
+  "Exact Color": "Cor exata",
+  "Hex color": "Cor hexadecimal",
+  "Color name (optional)": "Nome da cor (opcional)",
+  "+ Save to palette": "+ Salvar na paleta"
 }

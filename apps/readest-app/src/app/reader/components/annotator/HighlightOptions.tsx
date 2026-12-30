@@ -96,6 +96,7 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
   const [previewColor, setPreviewColor] = useState<HighlightColor | null>(null);
   const [isColorPickerOpen, setIsColorPickerOpen] = useState(false);
   const [pickerColor, setPickerColor] = useState<string>('#facc15');
+  const [pickerLabel, setPickerLabel] = useState<string>('');
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressTapRef = useRef(false);
@@ -258,21 +259,41 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
     return '#facc15';
   };
 
+  const findLabelForHex = (hex: string): string => {
+    const norm = normalizeHexColor(hex);
+    const matchedUser = userColors.find((entry) => normalizeHexColor(entry.hex) === norm);
+    if (matchedUser?.label) return matchedUser.label;
+    const matchedDefault = DEFAULT_HIGHLIGHT_COLORS.find(
+      (color) => normalizeHexColor(customColors[color] || HIGHLIGHT_COLOR_HEX[color] || '') === norm,
+    );
+    if (matchedDefault) {
+      return globalReadSettings.defaultHighlightLabels?.[matchedDefault] ?? '';
+    }
+    return '';
+  };
+
   const handleOpenColorPicker = () => {
     if (shouldSuppressStripClick()) return;
-    setPickerColor(resolveColorToHex(selectedColor));
+    const initialHex = resolveColorToHex(selectedColor);
+    setPickerColor(initialHex);
+    setPickerLabel(findLabelForHex(initialHex));
     setIsColorPickerOpen(true);
   };
 
   const normalizedPickerHex = normalizeHexColor(pickerColor);
   const canApplyPickerColor = isValidHexColor(normalizedPickerHex);
   const previewPickerHex = canApplyPickerColor ? normalizedPickerHex : resolveColorToHex(selectedColor);
-  const isPickerColorInPalette =
-    canApplyPickerColor &&
-    (userColors.some((entry) => normalizeHexColor(entry.hex) === normalizedPickerHex) ||
-      DEFAULT_HIGHLIGHT_COLORS.some(
-        (color) => normalizeHexColor(customColors[color] || HIGHLIGHT_COLOR_HEX[color] || '') === normalizedPickerHex,
-      ));
+  const matchedUserIndex = canApplyPickerColor
+    ? userColors.findIndex((entry) => normalizeHexColor(entry.hex) === normalizedPickerHex)
+    : -1;
+  const matchedDefaultColor = canApplyPickerColor
+    ? DEFAULT_HIGHLIGHT_COLORS.find(
+        (color) =>
+          normalizeHexColor(customColors[color] || HIGHLIGHT_COLOR_HEX[color] || '') ===
+          normalizedPickerHex,
+      )
+    : undefined;
+  const isPickerColorInPalette = matchedUserIndex >= 0 || !!matchedDefaultColor;
   const canSaveToPalette =
     canApplyPickerColor &&
     !isPickerColorInPalette &&
@@ -281,19 +302,71 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
     selectedColor.startsWith('#') &&
     !allColors.some((color) => isSameHighlightColor(color, selectedColor));
 
+  const buildGlobalSettingsWithColorMeta = (
+    base: typeof globalReadSettings,
+    forceSaveNew: boolean,
+  ): typeof globalReadSettings => {
+    const trimmedLabel = pickerLabel.trim();
+    if (matchedDefaultColor) {
+      const nextDefaultLabels = { ...(base.defaultHighlightLabels ?? {}) };
+      if (trimmedLabel) {
+        nextDefaultLabels[matchedDefaultColor] = trimmedLabel;
+      } else {
+        delete nextDefaultLabels[matchedDefaultColor];
+      }
+      return {
+        ...base,
+        defaultHighlightLabels: nextDefaultLabels,
+      };
+    }
+    if (matchedUserIndex >= 0) {
+      const nextUserColors = userColors.map((entry, idx) =>
+        idx === matchedUserIndex
+          ? { hex: entry.hex, ...(trimmedLabel ? { label: trimmedLabel } : {}) }
+          : entry,
+      );
+      return {
+        ...base,
+        userHighlightColors: nextUserColors,
+      };
+    }
+    if ((forceSaveNew || trimmedLabel) && userColors.length < MAX_USER_HIGHLIGHT_COLORS) {
+      const nextUserColors = [
+        ...userColors,
+        { hex: normalizedPickerHex, ...(trimmedLabel ? { label: trimmedLabel } : {}) },
+      ];
+      return {
+        ...base,
+        userHighlightColors: nextUserColors,
+      };
+    }
+    return base;
+  };
+
   const handleSaveToPalette = () => {
     if (!canSaveToPalette) return;
-    const nextUserColors = [...userColors, { hex: normalizedPickerHex }];
-    saveSysSettings(envConfig, 'globalReadSettings', {
-      ...globalReadSettings,
-      userHighlightColors: nextUserColors,
-    });
+    const nextSettings = buildGlobalSettingsWithColorMeta(globalReadSettings, true);
+    saveSysSettings(envConfig, 'globalReadSettings', nextSettings);
   };
 
   const handleApplyExactColor = () => {
     if (!canApplyPickerColor) return;
+    const trimmedLabel = pickerLabel.trim();
+    const targetColor: HighlightColor = matchedDefaultColor ?? normalizedPickerHex;
+    const withMeta =
+      trimmedLabel || isPickerColorInPalette
+        ? buildGlobalSettingsWithColorMeta(globalReadSettings, false)
+        : globalReadSettings;
+    const newGlobalReadSettings = {
+      ...withMeta,
+      highlightStyle: selectedStyle,
+      highlightStyles: { ...withMeta.highlightStyles, [selectedStyle]: targetColor },
+    };
     setIsColorPickerOpen(false);
-    handleSelectColor(normalizedPickerHex);
+    saveSysSettings(envConfig, 'globalReadSettings', newGlobalReadSettings);
+    setSelectedColor(targetColor);
+    onHandleHighlight(true);
+    onDismiss?.();
   };
 
   /**
@@ -625,6 +698,22 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
                   }
                 }}
                 className='eink-bordered bg-base-200 text-base-content w-full rounded-md px-2.5 py-1.5 font-mono text-sm focus:outline-hidden'
+              />
+
+              <input
+                type='text'
+                value={pickerLabel}
+                maxLength={24}
+                onChange={(e) => setPickerLabel(e.target.value)}
+                placeholder={_('Color name (optional)')}
+                aria-label={_('Color name (optional)')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && canApplyPickerColor) {
+                    e.preventDefault();
+                    handleApplyExactColor();
+                  }
+                }}
+                className='eink-bordered bg-base-200 text-base-content placeholder:text-base-content/50 w-full rounded-md px-2.5 py-1.5 text-sm focus:outline-hidden'
               />
 
               <div className='flex items-center justify-end gap-2'>
