@@ -9,6 +9,7 @@ import {
   MdChevronRight,
   MdClose,
   MdCollectionsBookmark,
+  MdDeleteOutline,
   MdFormatQuote,
   MdHeadphones,
   MdHistory,
@@ -40,10 +41,14 @@ import {
   bookshelfName,
   DEFAULT_BOOKSHELF_ID,
   FINISHED_BOOKSHELF_ID,
+  isBuiltinBookshelf,
   PODCASTS_BOOKSHELF_ID,
   RECENT_BOOKSHELF_ID,
 } from '@/services/bookshelves/definitions';
-import { createManualBookshelfAndSave } from '@/services/bookshelves/manualMembership';
+import {
+  createManualBookshelfAndSave,
+  deleteCustomBookshelfAndSave,
+} from '@/services/bookshelves/manualMembership';
 import { eventDispatcher } from '@/utils/event';
 import { getDirFromUILanguage } from '@/utils/rtl';
 
@@ -111,6 +116,8 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
   const [creatingShelf, setCreatingShelf] = useState(false);
   const [newShelfName, setNewShelfName] = useState('');
   const [savingNewShelf, setSavingNewShelf] = useState(false);
+  const [confirmDeleteShelfId, setConfirmDeleteShelfId] = useState<string | null>(null);
+  const [deletingShelfId, setDeletingShelfId] = useState<string | null>(null);
   const newShelfInputRef = useRef<HTMLInputElement>(null);
   const prevMobileOpenRef = useRef(mobileOpen);
 
@@ -124,6 +131,7 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
     if (prevMobileOpenRef.current && !mobileOpen) {
       setCreatingShelf(false);
       setNewShelfName('');
+      setConfirmDeleteShelfId(null);
     }
     prevMobileOpenRef.current = mobileOpen;
   }, [mobileOpen]);
@@ -207,6 +215,35 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
     if (isCompact) onToggleCollapse();
     setNewShelfName('');
     setCreatingShelf(true);
+  };
+
+  const handleDeleteCustomShelf = async (shelfId: string) => {
+    if (deletingShelfId) return;
+    setDeletingShelfId(shelfId);
+    try {
+      const deleted = await deleteCustomBookshelfAndSave(
+        useSettingsStore.getState().settings,
+        envConfig,
+        shelfId,
+      );
+      if (deleted) {
+        setConfirmDeleteShelfId(null);
+        if (resolvedActiveShelfId === shelfId) {
+          onSelectShelf(DEFAULT_BOOKSHELF_ID);
+        }
+        eventDispatcher.dispatch('toast', {
+          type: 'info',
+          message: _('Bookshelf deleted. Your books remain in the library.'),
+        });
+      }
+    } catch {
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: _('Failed to delete bookshelf.'),
+      });
+    } finally {
+      setDeletingShelfId(null);
+    }
   };
 
   const handleCancelNewShelf = () => {
@@ -348,41 +385,90 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
             const Icon = getShelfIcon(definition);
             const label = definition.name || _(bookshelfName(definition));
             const isSelected = activeTab === 'books' && resolvedActiveShelfId === definition.id;
+            const canDelete = !isBuiltinBookshelf(definition.id);
+            const isConfirmingDelete = confirmDeleteShelfId === definition.id;
             return (
-              <li key={definition.id}>
-                <button
-                  type='button'
-                  onClick={() => handleShelfClick(definition.id)}
-                  aria-current={isSelected ? 'page' : undefined}
-                  title={isCompact ? `${label} (${count})` : undefined}
-                  className={clsx(
-                    'not-eink:transition-colors flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm duration-150',
-                    'focus-visible:ring-base-content/20 focus-visible:outline-hidden focus-visible:ring-2',
-                    isCompact && 'justify-center px-0',
-                    isSelected
-                      ? 'bg-primary/15 text-primary eink-bordered btn-contrast font-semibold'
-                      : 'text-base-content/80 hover:bg-base-300/60 hover:text-base-content font-medium',
-                  )}
-                >
-                  <Icon aria-hidden='true' className='h-5 w-5 shrink-0' />
-                  {!isCompact && (
-                    <>
-                      <span className='min-w-0 flex-1 truncate' dir='auto'>
-                        {label}
-                      </span>
-                      <span
+              <li key={definition.id} className='group relative'>
+                {isConfirmingDelete && !isCompact ? (
+                  <div className='eink-bordered border-error/40 bg-error/10 flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2'>
+                    <span className='min-w-0 flex-1 truncate text-xs font-medium'>
+                      {_('Delete "{{name}}"?', { name: label })}
+                    </span>
+                    <button
+                      type='button'
+                      disabled={deletingShelfId === definition.id}
+                      onClick={() => setConfirmDeleteShelfId(null)}
+                      aria-label={_('Cancel')}
+                      className='btn btn-ghost btn-xs eink-bordered h-7 min-h-7 px-1.5'
+                    >
+                      <MdClose aria-hidden='true' className='h-3.5 w-3.5' />
+                    </button>
+                    <button
+                      type='button'
+                      disabled={deletingShelfId === definition.id}
+                      onClick={() => void handleDeleteCustomShelf(definition.id)}
+                      aria-label={_('Confirm delete bookshelf')}
+                      className='btn btn-error btn-xs eink-bordered h-7 min-h-7 px-2'
+                    >
+                      {_('Delete')}
+                    </button>
+                  </div>
+                ) : (
+                  <div className='flex items-center gap-0.5'>
+                    <button
+                      type='button'
+                      onClick={() => handleShelfClick(definition.id)}
+                      aria-current={isSelected ? 'page' : undefined}
+                      title={isCompact ? `${label} (${count})` : undefined}
+                      className={clsx(
+                        'not-eink:transition-colors flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm duration-150',
+                        'focus-visible:ring-base-content/20 focus-visible:outline-hidden focus-visible:ring-2',
+                        isCompact && 'justify-center px-0',
+                        isSelected
+                          ? 'bg-primary/15 text-primary eink-bordered btn-contrast font-semibold'
+                          : 'text-base-content/80 hover:bg-base-300/60 hover:text-base-content font-medium',
+                      )}
+                    >
+                      <Icon aria-hidden='true' className='h-5 w-5 shrink-0' />
+                      {!isCompact && (
+                        <>
+                          <span className='min-w-0 flex-1 truncate' dir='auto'>
+                            {label}
+                          </span>
+                          <span
+                            className={clsx(
+                              'ms-auto shrink-0 rounded-full px-2 py-0.5 text-xs tabular-nums',
+                              isSelected
+                                ? 'bg-primary/20 text-primary'
+                                : 'bg-base-300/70 text-base-content/65',
+                            )}
+                          >
+                            {count}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                    {!isCompact && canDelete && (
+                      <button
+                        type='button'
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDeleteShelfId(definition.id);
+                        }}
+                        aria-label={_('Delete bookshelf {{name}}', { name: label })}
+                        title={_('Delete bookshelf')}
                         className={clsx(
-                          'ms-auto shrink-0 rounded-full px-2 py-0.5 text-xs tabular-nums',
-                          isSelected
-                            ? 'bg-primary/20 text-primary'
-                            : 'bg-base-300/70 text-base-content/65',
+                          'btn btn-ghost btn-square h-8 min-h-8 w-8 shrink-0 rounded-lg p-0',
+                          'text-base-content/45 hover:bg-error/15 hover:text-error',
+                          'sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100',
+                          isSelected && 'sm:opacity-100',
                         )}
                       >
-                        {count}
-                      </span>
-                    </>
-                  )}
-                </button>
+                        <MdDeleteOutline aria-hidden='true' className='h-4 w-4' />
+                      </button>
+                    )}
+                  </div>
+                )}
               </li>
             );
           })}

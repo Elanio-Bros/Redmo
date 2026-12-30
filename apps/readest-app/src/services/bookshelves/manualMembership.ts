@@ -1,7 +1,7 @@
 import type { BookshelfDefinition } from '@/types/bookshelf';
 import type { SystemSettings } from '@/types/settings';
 import type { EnvConfigType } from '@/services/environment';
-import { createManualBookshelf, insertBookshelf } from './definitions';
+import { createManualBookshelf, insertBookshelf, isBuiltinBookshelf } from './definitions';
 import { readBookshelves } from './state';
 import { saveBookshelfDraft } from './persistence';
 
@@ -219,4 +219,21 @@ export const createManualBookshelfAndSave = async (
   const next = insertBookshelf(base, shelf);
   await saveBookshelfDraft(envConfig, base, next);
   return shelf;
+};
+
+/**
+ * Deletes a user-created (non-builtin) bookshelf and persists the deletion tombstone
+ * via `saveBookshelfDraft`. Books remain untouched in the library.
+ */
+export const deleteCustomBookshelfAndSave = async (
+  settings: Partial<SystemSettings>,
+  envConfig: EnvConfigType,
+  shelfId: string,
+): Promise<boolean> => {
+  if (!shelfId || isBuiltinBookshelf(shelfId)) return false;
+  const base = readBookshelves(settings);
+  const next = base.filter((shelf) => shelf.id !== shelfId);
+  if (next.length === base.length) return false;
+  await saveBookshelfDraft(envConfig, base, next);
+  return true;
 };
