@@ -75,7 +75,7 @@ export const withConnectionForgotten = (
 export const cloudProviderDisplayName = (kind: CloudSyncProviderKind): string => {
   switch (kind) {
     case 'local':
-      return 'Local Folder';
+      return 'Sync Folder';
     case 'webdav':
       return 'WebDAV';
     case 's3':

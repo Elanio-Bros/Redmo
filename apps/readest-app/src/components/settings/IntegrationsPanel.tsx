@@ -220,7 +220,7 @@ const IntegrationsPanel: React.FC = () => {
       <div className='my-4 w-full'>
         <SubPageHeader
           parentLabel={_('Integrations')}
-          currentLabel={_('Local Folder')}
+          currentLabel={_('Sync Folder')}
           description={_(
             'Sync your library, reading progress, highlights, bookshelves, and settings through a dedicated local or Syncthing folder.',
           )}
@@ -583,7 +583,7 @@ const IntegrationsPanel: React.FC = () => {
       </div>
 
       <div className='w-full' data-setting-id='settings.integrations.cloudSync'>
-        <SectionTitle className='mb-2'>{_('Cloud Sync')}</SectionTitle>
+        <SectionTitle className='mb-2'>{_('Sync')}</SectionTitle>
         <div className='card eink-bordered border-base-200 bg-base-100 overflow-hidden border'>
           <div
             className='divide-base-200 divide-y'
@@ -604,7 +604,7 @@ const IntegrationsPanel: React.FC = () => {
             )}
             <CloudProviderRow
               icon={RiFolderLine}
-              title={_('Local Folder')}
+              title={_('Sync Folder')}
               status={localStatus}
               checked={!!settings.localFolder?.enabled}
               canToggle={canToggleCloudProvider({
@@ -614,7 +614,7 @@ const IntegrationsPanel: React.FC = () => {
               })}
               onToggle={(next) => toggleCloudProvider('local', next)}
               onOpen={() => setSubPage('local')}
-              toggleLabel={_('Sync with Local Folder')}
+              toggleLabel={_('Sync with Sync Folder')}
             />
             <CloudProviderRow
               icon={RiCloudLine}

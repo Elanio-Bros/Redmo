@@ -187,7 +187,7 @@ describe('settingsKeyForBackend', () => {
 
 describe('cloudProviderDisplayName', () => {
   test('names every kept provider kind', () => {
-    expect(cloudProviderDisplayName('local')).toBe('Local Folder');
+    expect(cloudProviderDisplayName('local')).toBe('Sync Folder');
     expect(cloudProviderDisplayName('webdav')).toBe('WebDAV');
     expect(cloudProviderDisplayName('s3')).toBe('S3');
     expect(cloudProviderDisplayName('ftp')).toBe('FTP / FTPS');
@@ -317,7 +317,7 @@ describe('isReadestCloudStorageActive (follows the flag, not exclusivity)', () =
 describe('cloudProvidersDisplayName', () => {
   test('joins provider names for the "synced via" copy', () => {
     expect(cloudProvidersDisplayName(['local', 'webdav', 's3', 'ftp'])).toBe(
-      'Local Folder, WebDAV, S3, FTP / FTPS',
+      'Sync Folder, WebDAV, S3, FTP / FTPS',
     );
     expect(cloudProvidersDisplayName(['readest', 's3'])).toBe('Readest Cloud, S3');
   });
