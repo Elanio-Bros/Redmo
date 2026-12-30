@@ -47,8 +47,6 @@ interface BookNoteSummary {
   withNoteCount: number;
   latestUpdatedAt: number;
   colors: string[];
-  latestPreviewText: string;
-  latestPreviewColor: string;
 }
 
 const STYLE_LABELS: Record<string, string> = {
@@ -245,8 +243,6 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
           withNoteCount: 0,
           latestUpdatedAt: note.updatedAt,
           colors: [],
-          latestPreviewText: note.text || note.note,
-          latestPreviewColor: note.color,
         };
         byBook.set(note.bookHash, entry);
       }
@@ -258,8 +254,6 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
       }
       if (note.updatedAt > entry.latestUpdatedAt) {
         entry.latestUpdatedAt = note.updatedAt;
-        entry.latestPreviewText = note.text || note.note;
-        entry.latestPreviewColor = note.color;
       }
     }
     return Array.from(byBook.values()).sort((a, b) => b.latestUpdatedAt - a.latestUpdatedAt);
@@ -578,7 +572,6 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                 const dateLabel = summary.latestUpdatedAt
                   ? dayjs(summary.latestUpdatedAt).format('YYYY-MM-DD HH:mm')
                   : '';
-                const previewHex = resolveColorHex(summary.latestPreviewColor);
                 const visibleDots = summary.colors.slice(0, 6);
                 const extraColorCount = Math.max(0, summary.colors.length - visibleDots.length);
 
@@ -654,18 +647,6 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                               </span>
                             )}
                           </div>
-
-                          {summary.latestPreviewText && (
-                            <p
-                              dir='auto'
-                              className='text-base-content/70 mt-2 line-clamp-2 rounded-e-sm border-s-2 ps-2 text-xs leading-relaxed'
-                              style={{
-                                borderInlineStartColor: `color-mix(in srgb, ${previewHex} 85%, transparent)`,
-                              }}
-                            >
-                              {summary.latestPreviewText}
-                            </p>
-                          )}
                         </div>
                       </div>
                     </button>
