@@ -280,6 +280,44 @@ const migrations: Record<SchemaType, MigrationEntry[]> = {
       `,
     },
   ],
+  'notes-index': [
+    {
+      name: '2026123001_notes_index_init',
+      sql: `
+        CREATE TABLE IF NOT EXISTS book_notes_index (
+          note_id TEXT NOT NULL,
+          book_hash TEXT NOT NULL,
+          book_title TEXT NOT NULL,
+          book_author TEXT NOT NULL,
+          cfi TEXT NOT NULL,
+          text TEXT NOT NULL,
+          note TEXT NOT NULL,
+          color TEXT NOT NULL,
+          style TEXT NOT NULL,
+          chapter TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          deleted_at INTEGER,
+          PRIMARY KEY (book_hash, note_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_book_notes_index_book_hash
+        ON book_notes_index (book_hash);
+
+        CREATE INDEX IF NOT EXISTS idx_book_notes_index_color
+        ON book_notes_index (color);
+
+        CREATE INDEX IF NOT EXISTS idx_book_notes_index_updated_at
+        ON book_notes_index (updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS book_notes_index_meta (
+          book_hash TEXT PRIMARY KEY,
+          indexed_at INTEGER NOT NULL,
+          note_count INTEGER NOT NULL DEFAULT 0
+        );
+      `,
+    },
+  ],
   reedy: [
     {
       name: '2026052601_reedy_init',

@@ -145,6 +145,12 @@ import {
 import Spinner from '@/components/Spinner';
 import LibraryHeader from './components/LibraryHeader';
 import Bookshelf from './components/Bookshelf';
+import BookshelfSidebar, {
+  ACTIVE_BOOKSHELF_STORAGE_KEY,
+  SIDEBAR_COLLAPSED_STORAGE_KEY,
+  type LibraryActiveTab,
+} from './components/BookshelfSidebar';
+import GlobalNotesView from './components/GlobalNotesView';
 import ImportMenuPopup from './components/ImportMenuPopup';
 import GroupHeader from './components/GroupHeader';
 import FailedImportsDialog, { FailedImport } from './components/FailedImportsDialog';
@@ -344,6 +350,74 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const [showImportNovel, setShowImportNovel] = useState(false);
   const [showImportPastedText, setShowImportPastedText] = useState(false);
   const [importMenuAnchor, setImportMenuAnchor] = useState<HTMLElement | null>(null);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1';
+  });
+  const [notesCount, setNotesCount] = useState<number | null>(null);
+  const [activeShelfId, setActiveShelfId] = useState<string>(() => {
+    const urlShelf = searchParams?.get('shelf');
+    if (urlShelf) return urlShelf;
+    if (typeof window !== 'undefined') {
+      return window.localStorage.getItem(ACTIVE_BOOKSHELF_STORAGE_KEY) || 'default';
+    }
+    return 'default';
+  });
+  const activeTab: LibraryActiveTab = searchParams?.get('tab') === 'notes' ? 'notes' : 'books';
+
+  useEffect(() => {
+    const urlShelf = searchParams?.get('shelf');
+    if (urlShelf && urlShelf !== activeShelfId) {
+      setActiveShelfId(urlShelf);
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(ACTIVE_BOOKSHELF_STORAGE_KEY, urlShelf);
+      }
+    }
+  }, [searchParams, activeShelfId]);
+
+  const handleToggleSidebarCollapse = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, next ? '1' : '0');
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSelectShelf = useCallback(
+    (shelfId: string) => {
+      setActiveShelfId(shelfId);
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(ACTIVE_BOOKSHELF_STORAGE_KEY, shelfId);
+      }
+      const params = new URLSearchParams(window.location.search);
+      params.set('shelf', shelfId);
+      params.delete('tab');
+      params.delete('group');
+      navigateToLibrary(router, params.toString());
+    },
+    [router],
+  );
+
+  const handleSelectTab = useCallback(
+    (tab: LibraryActiveTab) => {
+      const params = new URLSearchParams(window.location.search);
+      if (tab === 'notes') {
+        handleSetSelectMode(false);
+        params.set('tab', 'notes');
+      } else {
+        params.delete('tab');
+        if (!params.get('shelf') && activeShelfId) {
+          params.set('shelf', activeShelfId);
+        }
+      }
+      navigateToLibrary(router, params.toString());
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [router, activeShelfId],
+  );
   const [loading, setLoading] = useState(false);
   // Seed from the library store: if we already have books in memory (the
   // common reader → library return path), treat the page as loaded
@@ -528,13 +602,12 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       // Build query params — always `set` so the search string is non-empty
       // even when targetGroup is '' (the Next.js 16.2 workaround).
       params.set('group', targetGroup);
-      if (!targetGroup) params.delete('shelf');
-      else if (shelfId) params.set('shelf', shelfId);
+      if (shelfId) params.set('shelf', shelfId);
+      else if (activeShelfId && !params.get('shelf')) params.set('shelf', activeShelfId);
 
       navigateToLibrary(router, `${params.toString()}`);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [router],
+    [router, activeShelfId],
   );
 
   const handleBackUpOneGroupLevel = () => {
@@ -553,7 +626,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
 
   useKeyDownActions({
     onCancel: triggerBackUpOneGroupLevel,
-    enabled: !!appService?.isAndroidApp && !!currentGroupPath,
+    enabled: !!appService?.isAndroidApp && !!currentGroupPath && !mobileSidebarOpen,
   });
 
   useEffect(() => {
@@ -777,7 +850,16 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
 
   const libraryInitKey = (() => {
     const params = new URLSearchParams(searchParams?.toString());
-    for (const key of ['q', 'search', 'mode', 'matchCase', 'matchDiacritics', 'nearby']) {
+    for (const key of [
+      'q',
+      'search',
+      'mode',
+      'matchCase',
+      'matchDiacritics',
+      'nearby',
+      'shelf',
+      'tab',
+    ]) {
       params.delete(key);
     }
     return params.toString();
@@ -2238,6 +2320,18 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         </div>
       )}
       <div className='flex min-h-0 grow'>
+        <BookshelfSidebar
+          libraryBooks={libraryBooks}
+          activeShelfId={activeShelfId}
+          activeTab={activeTab}
+          onSelectShelf={handleSelectShelf}
+          onSelectTab={handleSelectTab}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={handleToggleSidebarCollapse}
+          notesCount={notesCount}
+        />
         <div className='flex min-h-0 min-w-0 grow flex-col'>
           <div
             className={clsx(
@@ -2275,6 +2369,9 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               onSearchQueryChange={handleSearchQueryChange}
               onSearchQueryApply={handleSearchQueryApply}
               onSearchTargetChange={handleSearchTargetChange}
+              onOpenSidebar={() => setMobileSidebarOpen(true)}
+              activeTab={activeTab}
+              onToggleNotesTab={() => handleSelectTab(activeTab === 'notes' ? 'books' : 'notes')}
             />
             <progress
               aria-label={_('Library Search Progress')}
@@ -2297,7 +2394,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               max='100'
             />
           </div>
-          {currentGroupPath && (
+          {activeTab === 'books' && currentGroupPath && (
             <div
               className={`transition-all duration-300 ease-in-out ${
                 currentGroupPath ? 'opacity-100' : 'max-h-0 opacity-0'
@@ -2334,7 +2431,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               </div>
             </div>
           )}
-          {currentVirtualGroup && (
+          {activeTab === 'books' && currentVirtualGroup && (
             <div
               style={{
                 paddingRight: `${shelfInset('right')}px`,
@@ -2353,49 +2450,60 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
             </div>
           )}
           <BookshelvesDialog onShowCatalogs={handleShowOPDSDialog} />
-          {showBookshelf && (
-            <div aria-label={_('Your Bookshelf')} className='flex min-h-0 grow flex-col'>
-              <div
-                ref={containerRef}
-                className={clsx(
-                  'scroll-container drop-zone flex min-h-0 grow flex-col',
-                  isDragging && 'drag-over',
-                )}
-                style={{
-                  paddingRight: `${shelfInset('right')}px`,
-                  paddingLeft: `${shelfInset('left')}px`,
-                }}
-              >
-                <DropIndicator />
-                <Bookshelf
-                  onRendered={handleShelfRendered}
-                  libraryBooks={libraryBooks}
-                  isSelectMode={isSelectMode}
-                  isSelectAll={isSelectAll}
-                  isSelectNone={isSelectNone}
-                  onScrollerRef={setScroller}
-                  handleImportBooks={setImportMenuAnchor}
-                  onMergeBooks={handleMergeBooks}
-                  handleBookUpload={handleBookUpload}
-                  handleBookDownload={handleBookDownload}
-                  handleBookDelete={handleBookDelete('both')}
-                  handleBookPurge={handleBookDelete('purge')}
-                  handleBookDeleteLocalCopy={handleBookDelete('local')}
-                  handleSetSelectMode={handleSetSelectMode}
-                  handleShowDetailsBook={handleShowDetailsBook}
-                  handleLibraryNavigation={handleLibraryNavigation}
-                  booksTransferProgress={booksTransferProgress}
-                  handlePushLibrary={pushLibrary}
-                  onSearchContents={() => handleSearchTargetChange('text')}
-                  onSearchProgress={setLibrarySearchProgress}
-                  contentSearch={
-                    librarySearchTarget === 'text'
-                      ? { query: searchParams?.get('q') ?? '', config: librarySearchConfig }
-                      : null
-                  }
-                />
+          {showBookshelf && activeTab === 'notes' ? (
+            <GlobalNotesView
+              libraryBooks={libraryBooks}
+              onOpenNote={(book, cfi) => {
+                void openBook(book, cfi, { highlightSearchResult: true });
+              }}
+              onNotesCountChange={setNotesCount}
+            />
+          ) : (
+            showBookshelf && (
+              <div aria-label={_('Your Bookshelf')} className='flex min-h-0 grow flex-col'>
+                <div
+                  ref={containerRef}
+                  className={clsx(
+                    'scroll-container drop-zone flex min-h-0 grow flex-col',
+                    isDragging && 'drag-over',
+                  )}
+                  style={{
+                    paddingRight: `${shelfInset('right')}px`,
+                    paddingLeft: `${shelfInset('left')}px`,
+                  }}
+                >
+                  <DropIndicator />
+                  <Bookshelf
+                    onRendered={handleShelfRendered}
+                    activeShelfId={activeShelfId}
+                    libraryBooks={libraryBooks}
+                    isSelectMode={isSelectMode}
+                    isSelectAll={isSelectAll}
+                    isSelectNone={isSelectNone}
+                    onScrollerRef={setScroller}
+                    handleImportBooks={setImportMenuAnchor}
+                    onMergeBooks={handleMergeBooks}
+                    handleBookUpload={handleBookUpload}
+                    handleBookDownload={handleBookDownload}
+                    handleBookDelete={handleBookDelete('both')}
+                    handleBookPurge={handleBookDelete('purge')}
+                    handleBookDeleteLocalCopy={handleBookDelete('local')}
+                    handleSetSelectMode={handleSetSelectMode}
+                    handleShowDetailsBook={handleShowDetailsBook}
+                    handleLibraryNavigation={handleLibraryNavigation}
+                    booksTransferProgress={booksTransferProgress}
+                    handlePushLibrary={pushLibrary}
+                    onSearchContents={() => handleSearchTargetChange('text')}
+                    onSearchProgress={setLibrarySearchProgress}
+                    contentSearch={
+                      librarySearchTarget === 'text'
+                        ? { query: searchParams?.get('q') ?? '', config: librarySearchConfig }
+                        : null
+                    }
+                  />
+                </div>
               </div>
-            </div>
+            )
           )}
         </div>
         {isDetailsPinned && (

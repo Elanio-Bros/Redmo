@@ -1499,6 +1499,7 @@ export async function saveBookConfig(
   book: Book,
   config: BookConfig,
   settings?: SystemSettings,
+  notesIndexService?: Pick<AppService, 'openDatabase'>,
 ): Promise<void> {
   config = await storeInk(fs, book, config);
   let serializedConfig: string;
@@ -1517,6 +1518,16 @@ export async function saveBookConfig(
     atomic: true,
     remakeDir: true,
   });
+
+  // Best-effort non-blocking update of the local SQLite global notes index.
+  if (notesIndexService && Array.isArray(config.booknotes)) {
+    const booknotes = config.booknotes;
+    void import('@/services/database/notesIndex')
+      .then(({ indexBookNotesInBackground }) =>
+        indexBookNotesInBackground(notesIndexService, book, booknotes),
+      )
+      .catch((err) => console.warn('Failed to schedule notes index update:', err));
+  }
 }
 
 export async function loadBookNav(fs: FileSystem, book: Book): Promise<BookNav | null> {

@@ -480,6 +480,13 @@ export abstract class BaseAppService implements AppService {
       await ttsSessionManager.stopBook(book.hash, 'deleted');
       await clearAudio();
     }
+    if (deleteAction === 'both' || deleteAction === 'purge') {
+      void import('@/services/database/notesIndex')
+        .then(({ removeBookFromNotesIndexInBackground }) =>
+          removeBookFromNotesIndexInBackground(this, book.hash),
+        )
+        .catch((err) => console.warn('Failed to remove book from notes index:', err));
+    }
     // Only purge drops the X-Ray: it costs tokens to make again, so the other
     // deletes keep it, as they keep the book's progress and notes.
     if (deleteAction === 'purge') {
@@ -681,7 +688,7 @@ export abstract class BaseAppService implements AppService {
   }
 
   async saveBookConfig(book: Book, config: BookConfig, settings?: SystemSettings) {
-    return BookSvc.saveBookConfig(this.fs, book, config, settings);
+    return BookSvc.saveBookConfig(this.fs, book, config, settings, this);
   }
 
   async loadBookNav(book: Book) {

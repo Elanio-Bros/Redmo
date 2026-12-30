@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useMediaQuery } from 'react-responsive';
 import { FaChevronDown, FaSearch } from 'react-icons/fa';
-import { MdClose, MdHistory, MdManageSearch } from 'react-icons/md';
+import { MdClose, MdFormatQuote, MdHistory, MdManageSearch, MdViewSidebar } from 'react-icons/md';
 import { PiPlus } from 'react-icons/pi';
 import { PiSelectionAll, PiSelectionAllFill } from 'react-icons/pi';
 import { PiDotsThreeCircle } from 'react-icons/pi';
@@ -55,6 +55,9 @@ interface LibraryHeaderProps {
   onSearchQueryChange: (query: string) => void;
   onSearchQueryApply?: (query: string) => void;
   onSearchTargetChange: (target: LibrarySearchTarget) => void;
+  onOpenSidebar?: () => void;
+  activeTab?: 'books' | 'notes';
+  onToggleNotesTab?: () => void;
 }
 
 const LibraryHeader: React.FC<LibraryHeaderProps> = ({
@@ -78,6 +81,9 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   onSearchQueryChange,
   onSearchQueryApply = onSearchQueryChange,
   onSearchTargetChange,
+  onOpenSidebar,
+  activeTab = 'books',
+  onToggleNotesTab,
 }) => {
   const _ = useTranslation();
   const { appService } = useEnv();
@@ -183,10 +189,24 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           : {}),
       }}
     >
-      <div className='flex w-full items-center justify-between space-x-6 max-[361px]:space-x-2 sm:space-x-12'>
+      <div className='flex w-full items-center justify-between space-x-3 max-[361px]:space-x-2 sm:space-x-8'>
+        {onOpenSidebar && (
+          <button
+            type='button'
+            onClick={onOpenSidebar}
+            aria-label={_('Open bookshelves sidebar')}
+            title={_('Bookshelves')}
+            className='exclude-title-bar-mousedown btn btn-ghost btn-circle ms-2 flex h-11 min-h-11 w-11 shrink-0 items-center justify-center p-0 md:hidden'
+          >
+            <MdViewSidebar aria-hidden='true' className='h-5 w-5 rtl:-scale-x-100' />
+          </button>
+        )}
         <div
           ref={searchRef}
-          className='exclude-title-bar-mousedown relative flex w-full items-center ps-4'
+          className={clsx(
+            'exclude-title-bar-mousedown relative flex w-full items-center',
+            onOpenSidebar ? 'ps-0 md:ps-4' : 'ps-4',
+          )}
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) setHistoryOpen(false);
           }}
@@ -454,6 +474,21 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           </div>
         ) : (
           <div className='flex h-full items-center gap-x-2 sm:gap-x-4'>
+            {onToggleNotesTab && (
+              <button
+                type='button'
+                onClick={onToggleNotesTab}
+                aria-pressed={activeTab === 'notes'}
+                aria-label={_('Notes & Highlights')}
+                title={_('Notes & Highlights')}
+                className={clsx(
+                  'exclude-title-bar-mousedown btn btn-ghost flex h-9 min-h-9 w-9 items-center justify-center rounded-full p-0 md:hidden',
+                  activeTab === 'notes' && 'bg-primary/15 text-primary eink-bordered btn-contrast',
+                )}
+              >
+                <MdFormatQuote aria-hidden='true' size={iconSize18} />
+              </button>
+            )}
             <Dropdown
               label={_('View Menu')}
               className='exclude-title-bar-mousedown dropdown-bottom dropdown-end'

@@ -142,6 +142,8 @@ interface BookshelfProps {
   onSearchProgress?: (value: number | null) => void;
   /** Called when the first shelf content (rows or empty state) has mounted. */
   onRendered?: () => void;
+  /** Selected bookshelf ID from BookshelfSidebar (falls back to ?shelf= or 'default'). */
+  activeShelfId?: string;
 }
 
 const DEFAULT_FOOTER_HEIGHT = 34;
@@ -168,6 +170,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   onSearchContents,
   onSearchProgress,
   onRendered,
+  activeShelfId: activeShelfIdProp,
 }) => {
   const _ = useTranslation();
   const router = useRouter();
@@ -178,7 +181,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
 
   const groupId = searchParams?.get('group') || '';
   const shelfId = searchParams?.get('shelf') || '';
-  const activeShelfId = shelfId || 'default';
+  const requestedShelfId = activeShelfIdProp || shelfId || 'default';
   const queryTerm = searchParams?.get('q')?.trim() || null;
   // Tag/subject links and legacy `?group=` deep links carry no shelf, so the
   // group spans the whole library instead of Default's filters and exclusions
@@ -232,6 +235,12 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     [storedDefinitions, globalSort],
   );
   const defaultShelf = definitions.find((s) => s.id === 'default')!;
+  const activeShelfId = useMemo(() => {
+    const enabled = definitions.filter((s) => s.enabled);
+    if (enabled.some((s) => s.id === requestedShelfId)) return requestedShelfId;
+    if (enabled.some((s) => s.id === 'default')) return 'default';
+    return enabled[0]?.id ?? 'default';
+  }, [definitions, requestedShelfId]);
   const viewMode = searchParams?.get('view') || settings.libraryViewMode;
   const globalGroupBy = ensureLibraryGroupByType(
     searchParams?.get('groupBy'),
@@ -407,7 +416,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               excluded: 0,
             },
           ]
-        : results.filter((r) => !groupId || r.definition.id === activeShelfId)
+        : results.filter((r) => r.definition.id === activeShelfId)
     )
       .map((result) => {
         const definition: BookshelfDefinition = {
@@ -458,22 +467,25 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   // library books are searched, selected and dragged.
   const streamSections = useMemo<ShelfSection[]>(() => {
     if (queryTerm || groupId) return sections;
-    return results.flatMap(({ definition }) => {
-      if (!definition.opds) return sections.filter((s) => s.definition.id === definition.id);
-      const entries = opdsLists[definition.id]?.entries;
-      if (!entries?.length) return [];
-      const list = definition.opds;
-      return {
-        definition: { ...definition, layout: resolveBookshelfLayout(definition, viewMode) },
-        items: createOPDSShelfBooks(entries, visibleBooks),
-        onViewAll: () => router.push(getOPDSShelfURL(list, settings.opdsCatalogs)),
-      };
-    });
+    return results
+      .filter(({ definition }) => definition.id === activeShelfId)
+      .flatMap(({ definition }) => {
+        if (!definition.opds) return sections.filter((s) => s.definition.id === definition.id);
+        const entries = opdsLists[definition.id]?.entries;
+        if (!entries?.length) return [];
+        const list = definition.opds;
+        return {
+          definition: { ...definition, layout: resolveBookshelfLayout(definition, viewMode) },
+          items: createOPDSShelfBooks(entries, visibleBooks),
+          onViewAll: () => router.push(getOPDSShelfURL(list, settings.opdsCatalogs)),
+        };
+      });
   }, [
     queryTerm,
     groupId,
     sections,
     results,
+    activeShelfId,
     opdsLists,
     visibleBooks,
     viewMode,
@@ -1478,6 +1490,15 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           onSelectResult={openSearchResult}
           onProgress={onSearchProgress}
         />
+      ) : !queryTerm && streamSections.length === 0 ? (
+        <div className='flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
+          <p className='text-base-content/75 text-base font-medium'>
+            {_('No books in this bookshelf')}
+          </p>
+          <p className='text-base-content/55 max-w-sm text-sm'>
+            {_('Select another bookshelf from the sidebar or import books to populate this shelf.')}
+          </p>
+        </div>
       ) : (
         // The OverlayScrollbars root and the search results are siblings on
         // purpose: OS decorates this subtree with its own DOM, and letting
