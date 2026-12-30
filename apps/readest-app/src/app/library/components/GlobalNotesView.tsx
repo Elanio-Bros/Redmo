@@ -8,6 +8,7 @@ import {
   MdArrowBack,
   MdChevronRight,
   MdClose,
+  MdCollectionsBookmark,
   MdFormatQuote,
   MdMenuBook,
   MdOpenInNew,
@@ -20,6 +21,16 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useThemeStore } from '@/store/themeStore';
+import { readBookshelves } from '@/services/bookshelves/state';
+import {
+  bookshelfName,
+  RECENT_BOOKSHELF_ID,
+} from '@/services/bookshelves/definitions';
+import {
+  assignBookshelfOwnership,
+  evaluateBookshelves,
+  matchBookshelves,
+} from '@/services/bookshelves/evaluate';
 import {
   backfillNotesIndexIfNeeded,
   getGlobalNoteFacets,
@@ -89,6 +100,30 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     }
     return map;
   }, [libraryBooks]);
+
+  // Map each book hash -> enabled shelf labels (excluding transient "Recently read")
+  const shelvesByBookHash = useMemo(() => {
+    const map = new Map<string, string[]>();
+    const activeBooks = libraryBooks.filter((b) => !b.deletedAt);
+    if (activeBooks.length === 0) return map;
+    const definitions = readBookshelves(settings);
+    const matches = matchBookshelves(activeBooks, definitions);
+    const ownership = assignBookshelfOwnership(definitions, matches);
+    const evaluated = evaluateBookshelves(activeBooks, definitions, '', undefined, matches, ownership);
+    for (const { definition, books } of evaluated) {
+      if (!definition.enabled || definition.opds || definition.id === RECENT_BOOKSHELF_ID) continue;
+      const label = definition.name || _(bookshelfName(definition));
+      for (const book of books) {
+        const list = map.get(book.hash);
+        if (list) {
+          if (!list.includes(label)) list.push(label);
+        } else {
+          map.set(book.hash, [label]);
+        }
+      }
+    }
+    return map;
+  }, [libraryBooks, settings, _]);
 
   // Escape / Android Back exits the selected book back to the list of annotated documents
   useKeyDownActions({
@@ -569,6 +604,7 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                   : '';
                 const visibleDots = summary.colors.slice(0, 6);
                 const extraColorCount = Math.max(0, summary.colors.length - visibleDots.length);
+                const bookShelves = shelvesByBookHash.get(summary.bookHash) ?? [];
 
                 return (
                   <div className='px-4 py-1.5'>
@@ -634,6 +670,25 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                               </span>
                             )}
                           </div>
+
+                          {bookShelves.length > 0 && (
+                            <div className='mt-2 flex flex-wrap items-center gap-1.5'>
+                              {bookShelves.map((shelfLabel) => (
+                                <span
+                                  key={shelfLabel}
+                                  className='eink-bordered border-base-300/80 bg-base-200/70 text-base-content/75 inline-flex max-w-44 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium'
+                                >
+                                  <MdCollectionsBookmark
+                                    aria-hidden='true'
+                                    className='h-3 w-3 shrink-0 opacity-70'
+                                  />
+                                  <span className='truncate' dir='auto'>
+                                    {shelfLabel}
+                                  </span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </button>
