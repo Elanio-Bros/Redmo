@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface UseLongPressOptions {
   onTap?: (e: React.PointerEvent | React.MouseEvent) => void;
-  onLongPress?: () => void;
+  onLongPress?: (pos: { x: number; y: number }) => void;
   onContextMenu?: (e: React.MouseEvent) => void;
   onCancel?: () => void;
   suppressTouchContextMenu?: boolean;
@@ -89,7 +89,7 @@ export const useLongPress = ({
       timerRef.current = setTimeout(() => {
         if (startPosRef.current) {
           isLongPressTriggered.current = true;
-          onLongPressRef.current?.();
+          onLongPressRef.current?.(startPosRef.current);
           setPressing(false);
         }
       }, threshold);

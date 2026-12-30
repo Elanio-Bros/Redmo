@@ -61,6 +61,10 @@ import {
   resolveBookshelfGroupBy,
 } from '@/services/bookshelves/grouping';
 import { updateBookshelf } from '@/services/bookshelves/persistence';
+import {
+  purgeBookFromAllManualShelves,
+  removeBooksFromManualShelf,
+} from '@/services/bookshelves/manualMembership';
 import { saveBookshelfGroupChanges } from '@/services/bookshelves/groupChanges';
 import {
   bookshelfCellId,
@@ -100,6 +104,7 @@ import { createCollectionPack, READEST_PACK_MIME } from '@/services/pack/packSer
 import { useAuth } from '@/context/AuthContext';
 import GroupingModal from './GroupingModal';
 import TaggingModal from './TaggingModal';
+import AssignShelvesDialog from './AssignShelvesDialog';
 import SetStatusAlert from './SetStatusAlert';
 import { useOpenBook } from '../hooks/useOpenBook';
 import LibrarySearchResults from './LibrarySearchResults';
@@ -269,7 +274,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const [showStatusAlert, setShowStatusAlert] = useState(false);
   const [showGroupingModal, setShowGroupingModal] = useState(false);
   const [tagBookHashes, setTagBookHashes] = useState<string[] | null>(null);
+  const [assignShelvesBookHashes, setAssignShelvesBookHashes] = useState<string[] | null>(null);
   const [importBookUrl] = useState(searchParams?.get('url') || '');
+  const currentManualShelf = !queryTerm && !unscopedGroup && activeShelf?.manual ? activeShelf : undefined;
 
   // Bumped by each deletion run and by Cancel; a run stops once it is stale.
   const deletionRunRef = useRef(0);
@@ -674,8 +681,20 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   // Toggling "purge all reading data" on the confirmation routes the whole
   // batch through the purge path, which also wipes each book's reading-data
   // sidecars (config/nav) instead of leaving the metadata folder behind.
-  const confirmDelete = (purgeData: boolean) =>
-    runDeletion(getBooksToDelete(), purgeData ? handleBookPurge : handleBookDelete);
+  const confirmDelete = async (purgeData: boolean) => {
+    const booksToDelete = getBooksToDelete();
+    await runDeletion(booksToDelete, purgeData ? handleBookPurge : handleBookDelete);
+    const deletedHashes = booksToDelete
+      .filter((book) => !!useLibraryStore.getState().getBookByHash(book.hash)?.deletedAt)
+      .map((book) => book.hash);
+    if (deletedHashes.length > 0) {
+      await purgeBookFromAllManualShelves(
+        useSettingsStore.getState().settings,
+        envConfig,
+        deletedHashes,
+      );
+    }
+  };
 
   // "Remove from Device Only" (#7318) skips the selected books that would be
   // left with no copy anywhere, or that have nothing on this device.
@@ -701,6 +720,50 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const tagSelectedBooks = () => {
     setTagBookHashes(expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems));
     setShowSelectModeActions(false);
+  };
+
+  const handleAssignShelves = useCallback((hashes: string[]) => {
+    if (hashes.length === 0) return;
+    setAssignShelvesBookHashes(hashes);
+  }, []);
+
+  const assignSelectedBooksToShelves = () => {
+    const hashes = expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems);
+    if (hashes.length === 0) return;
+    setAssignShelvesBookHashes(hashes);
+    setShowSelectModeActions(false);
+  };
+
+  const removeBooksFromCurrentShelf = useCallback(
+    async (hashes: string[]) => {
+      if (!currentManualShelf || hashes.length === 0) return;
+      await removeBooksFromManualShelf(
+        useSettingsStore.getState().settings,
+        envConfig,
+        currentManualShelf.id,
+        hashes,
+      );
+      eventDispatcher.dispatch('toast', {
+        type: 'info',
+        message:
+          hashes.length === 1
+            ? _('Removed from “{{name}}”', { name: currentManualShelf.name })
+            : _('Removed {{count}} book(s) from “{{name}}”', {
+                count: hashes.length,
+                name: currentManualShelf.name,
+              }),
+        timeout: 2500,
+      });
+    },
+    [currentManualShelf, envConfig, _],
+  );
+
+  const removeSelectedFromCurrentShelf = async () => {
+    const hashes = expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems);
+    if (hashes.length === 0) return;
+    await removeBooksFromCurrentShelf(hashes);
+    setSelectedBooks([]);
+    handleSetSelectMode(false);
   };
 
   const showStatusSelection = () => {
@@ -1394,6 +1457,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               resolveBookshelfMetadataSort(shelf).thenBy === 'timeRemaining'
             }
             showSeriesIndex={showSeriesIndex}
+            currentManualShelf={currentManualShelf}
+            handleAssignShelves={handleAssignShelves}
+            handleRemoveFromShelf={currentManualShelf ? removeBooksFromCurrentShelf : undefined}
           />
         </BookshelfDragItem>
       );
@@ -1416,6 +1482,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       booksTransferProgress,
       showSeriesIndex,
       dragDisabled,
+      currentManualShelf,
+      handleAssignShelves,
+      removeBooksFromCurrentShelf,
     ],
   );
   const lastShelf = streamSections.at(-1)?.definition;
@@ -1496,7 +1565,14 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             {_('No books in this bookshelf')}
           </p>
           <p className='text-base-content/55 max-w-sm text-sm'>
-            {_('Select another bookshelf from the sidebar or import books to populate this shelf.')}
+            {currentManualShelf
+              ? _(
+                  'Right-click or long-press any book in your library to add it to “{{name}}”.',
+                  { name: currentManualShelf.name },
+                )
+              : _(
+                  'Select another bookshelf from the sidebar or import books to populate this shelf.',
+                )}
           </p>
         </div>
       ) : (
@@ -1548,40 +1624,46 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           <Spinner loading />
         </div>
       )}
-      {!showGroupingModal && !tagBookHashes && isSelectMode && showSelectModeActions && (
-        <SelectModeActions
-          selectedBooks={selectedBooks}
-          safeAreaBottom={safeAreaInsets?.bottom || 0}
-          onHeightChange={setSelectModeActionsHeight}
-          // Native send targets: iOS, Android, macOS — route through
-          // tauri-plugin-sharekit (UIActivityViewController /
-          // Intent.ACTION_SEND / NSSharingServicePicker). Linux has no
-          // system share sheet, Windows WebView2 share UI is disabled
-          // upstream (issue #4343 — deadlocks the main thread), and web
-          // browsers don't expose a real "send file to <app>" sheet, so
-          // the button is hidden on those platforms.
-          sendEnabled={
-            !!appService &&
-            (appService.isIOSApp || appService.isAndroidApp || appService.isMacOSApp)
-          }
-          sendNearbyEnabled={isTauriAppPlatform() && isLocalSendEnabled()}
-          onSendNearby={sendSelectedNearby}
-          canDownload={downloadableBooks.length + absOfflineBooks.length > 0}
-          onOpen={openSelectedBooks}
-          onGroup={groupSelectedBooks}
-          onTag={tagSelectedBooks}
-          onDetails={openBookDetails}
-          onStatus={showStatusSelection}
-          onDownload={downloadSelectedBooks}
-          onOfflineAudio={audioSelection.length ? openOfflineAudio : undefined}
-          onSend={sendSelectedBook}
-          onPack={handlePackSelectedBooks}
-          onMerge={onMergeBooks && (() => onMergeBooks(selectedEpubs))}
-          canMerge={selectedEpubs.length > 1 && selectedEpubs.length === selectedBooks.length}
-          onDelete={deleteSelectedBooks}
-          onCancel={() => handleSetSelectMode(false)}
-        />
-      )}
+      {!showGroupingModal &&
+        !tagBookHashes &&
+        !assignShelvesBookHashes &&
+        isSelectMode &&
+        showSelectModeActions && (
+          <SelectModeActions
+            selectedBooks={selectedBooks}
+            safeAreaBottom={safeAreaInsets?.bottom || 0}
+            onHeightChange={setSelectModeActionsHeight}
+            // Native send targets: iOS, Android, macOS — route through
+            // tauri-plugin-sharekit (UIActivityViewController /
+            // Intent.ACTION_SEND / NSSharingServicePicker). Linux has no
+            // system share sheet, Windows WebView2 share UI is disabled
+            // upstream (issue #4343 — deadlocks the main thread), and web
+            // browsers don't expose a real "send file to <app>" sheet, so
+            // the button is hidden on those platforms.
+            sendEnabled={
+              !!appService &&
+              (appService.isIOSApp || appService.isAndroidApp || appService.isMacOSApp)
+            }
+            sendNearbyEnabled={isTauriAppPlatform() && isLocalSendEnabled()}
+            onSendNearby={sendSelectedNearby}
+            canDownload={downloadableBooks.length + absOfflineBooks.length > 0}
+            onOpen={openSelectedBooks}
+            onAssignShelves={assignSelectedBooksToShelves}
+            onRemoveFromShelf={currentManualShelf ? removeSelectedFromCurrentShelf : undefined}
+            onGroup={groupSelectedBooks}
+            onTag={tagSelectedBooks}
+            onDetails={openBookDetails}
+            onStatus={showStatusSelection}
+            onDownload={downloadSelectedBooks}
+            onOfflineAudio={audioSelection.length ? openOfflineAudio : undefined}
+            onSend={sendSelectedBook}
+            onPack={handlePackSelectedBooks}
+            onMerge={onMergeBooks && (() => onMergeBooks(selectedEpubs))}
+            canMerge={selectedEpubs.length > 1 && selectedEpubs.length === selectedBooks.length}
+            onDelete={deleteSelectedBooks}
+            onCancel={() => handleSetSelectMode(false)}
+          />
+        )}
       {canDownloadAudio && audioBooks.length > 0 && (
         <ModalPortal showOverlay={false}>
           <LibraryAudioDialog books={audioBooks} onClose={() => setAudioBooks([])} />
@@ -1637,6 +1719,22 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           />
         </ModalPortal>
       )}
+      <AssignShelvesDialog
+        isOpen={!!assignShelvesBookHashes}
+        bookHashes={assignShelvesBookHashes ?? []}
+        bookTitle={
+          assignShelvesBookHashes?.length === 1
+            ? libraryBooks.find((b) => b.hash === assignShelvesBookHashes[0])?.title
+            : undefined
+        }
+        onClose={() => {
+          setAssignShelvesBookHashes(null);
+          if (isSelectMode) setShowSelectModeActions(true);
+        }}
+        onSaved={() => {
+          if (isSelectMode) handleSetSelectMode(false);
+        }}
+      />
       {showDeleteAlert && (
         <div
           className={clsx('delete-alert fixed bottom-0 left-0 right-0 z-50 flex justify-center')}

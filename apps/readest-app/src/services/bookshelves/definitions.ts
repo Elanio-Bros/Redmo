@@ -176,6 +176,8 @@ export const persistedBookshelfSchema: z.ZodType<BookshelfDefinition> = z
     exclusive: z.boolean(),
     includeExclusiveBooks: z.boolean(),
     shareXRay: z.boolean().optional(),
+    manual: z.boolean().optional(),
+    bookHashes: z.array(z.string().min(1).max(128)).max(5000).optional(),
     opds: z
       .object({
         url: z.string().min(1),
@@ -253,6 +255,21 @@ export const createBookshelf = (name: string, id = crypto.randomUUID()): Bookshe
   sort: { by: 'updated', ascending: false, thenBy: 'none', thenAscending: true },
   exclusive: false,
   includeExclusiveBooks: false,
+});
+/**
+ * Creates a Moon+ Reader style manual bookshelf that starts empty (0 books)
+ * and lets books belong to All Books and any number of manual shelves simultaneously.
+ */
+export const createManualBookshelf = (
+  name: string,
+  id = crypto.randomUUID(),
+): BookshelfDefinition => ({
+  ...createBookshelf(name.slice(0, 120), id),
+  layout: 'grid',
+  manual: true,
+  bookHashes: [],
+  exclusive: false,
+  includeExclusiveBooks: true,
 });
 /** App versions without catalog shelves go by the filter, so no book may match it. */
 export const createOPDSBookshelf = (

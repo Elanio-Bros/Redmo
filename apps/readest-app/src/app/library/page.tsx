@@ -22,6 +22,7 @@ import {
   toWatchedFolderImports,
 } from '@/services/bookService';
 import { getWatchedFolderGroupName } from '@/services/watchedFolderGroups';
+import { purgeBookFromAllManualShelves } from '@/services/bookshelves/manualMembership';
 import { debounce } from '@/utils/debounce';
 import { createSerialRunner, runWithConcurrency } from '@/utils/concurrency';
 import { createThrottledCheckpoint } from '@/utils/checkpoint';
@@ -1452,6 +1453,13 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           }
           await updateBook(envConfig, book);
           clearBookData(book.hash);
+          if ((deleteAction === 'both' || deleteAction === 'purge') && syncBooks) {
+            await purgeBookFromAllManualShelves(
+              useSettingsStore.getState().settings,
+              envConfig,
+              [book.hash],
+            );
+          }
           if (syncBooks) pushLibrary();
         }
 

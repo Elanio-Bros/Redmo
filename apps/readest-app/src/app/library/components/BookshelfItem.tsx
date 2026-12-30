@@ -19,6 +19,7 @@ import { throttle } from '@/utils/throttle';
 import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
 import { FILE_REVEAL_LABELS, FILE_REVEAL_PLATFORMS } from '@/utils/os';
 import { Book, BooksGroup, ReadingStatus } from '@/types/book';
+import type { BookshelfDefinition } from '@/types/bookshelf';
 import {
   getBookContextMenuItemIds,
   LIBRARY_TOUCH_LONG_PRESS_MOVE_THRESHOLD,
@@ -28,6 +29,7 @@ import { isTauriAppPlatform, isWebAppPlatform } from '@/services/environment';
 import { isLocalSendEnabled } from '@/services/localsend/devicePrefs';
 import BookItem from './BookItem';
 import GroupItem from './GroupItem';
+import BookContextMenu from './BookContextMenu';
 import BookContextMenuPopup, { type BookContextMenuItem } from './BookContextMenuPopup';
 import { useOpenBook } from '../hooks/useOpenBook';
 import { useBookFocus, useBookTap } from '../hooks/useBookTap';
@@ -117,6 +119,12 @@ interface BookshelfItemProps {
   handleUpdateReadingStatus: (book: Book, status: ReadingStatus | undefined) => void;
   showTimeRemaining: boolean;
   showSeriesIndex?: boolean;
+  /** Non-undefined ONLY when the user is currently viewing a manual bookshelf. */
+  currentManualShelf?: BookshelfDefinition;
+  /** Opens AssignShelvesDialog for the given book hash(es). */
+  handleAssignShelves?: (bookHashes: string[]) => void;
+  /** Removes the given book hash(es) ONLY from `currentManualShelf`. */
+  handleRemoveFromShelf?: (bookHashes: string[]) => void;
 }
 
 const BookshelfItem: React.FC<BookshelfItemProps> = ({
@@ -142,6 +150,9 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   handleUpdateReadingStatus,
   showTimeRemaining,
   showSeriesIndex,
+  currentManualShelf,
+  handleAssignShelves,
+  handleRemoveFromShelf,
 }) => {
   const _ = useTranslation();
   const { appService } = useEnv();
@@ -364,6 +375,11 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   // frame (issue #5360). The popup path (JS → Tauri IPC → muda → GTK) cannot
   // beat a tap's instant release, so Linux renders the menu in-app instead.
   const [inAppMenuPosition, setInAppMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const [bookContextMenuPosition, setBookContextMenuPosition] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
+  const useDirectBookContextMenu = 'format' in item && !!handleAssignShelves;
 
   // Building the menu crosses the Tauri IPC boundary and takes long enough
   // that the popup visibly lags the right-click (issue #5181). Cache the
@@ -431,6 +447,10 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const handleContextMenu = useCallback(
     throttle(async (position: { x: number; y: number }) => {
+      if (useDirectBookContextMenu) {
+        setBookContextMenuPosition(position);
+        return;
+      }
       if (!appService?.hasContextMenu) return;
       if (appService.isLinuxApp) {
         setInAppMenuPosition(position);
@@ -444,7 +464,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
       // pass through unchanged.
       await trackPopup(menu.popup(new LogicalPosition(position.x, position.y)));
     }, 100),
-    [item, itemSelected, isSelectMode, settings.localBooksDir],
+    [item, itemSelected, isSelectMode, settings.localBooksDir, useDirectBookContextMenu],
   );
 
   // In a browser, Ctrl/Cmd+click and a middle click open a book in a new tab, as
@@ -453,8 +473,13 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
 
   const { pressing, handlers } = useLongPress({
     touchLongPressMoveThreshold: dragEnabled ? undefined : LIBRARY_TOUCH_LONG_PRESS_MOVE_THRESHOLD,
-    onLongPress: () => {
-      if (!dragEnabled) handleSelectItem();
+    onLongPress: (pos) => {
+      if (dragEnabled) return;
+      if (useDirectBookContextMenu && !isSelectMode) {
+        setBookContextMenuPosition(pos);
+        return;
+      }
+      handleSelectItem();
     },
     onTap: (e) => {
       if (dragActive || pressWasDragged.current) return;
@@ -462,7 +487,9 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
     },
     suppressTouchContextMenu: appService?.appPlatform === 'web',
     onContextMenu: (e) => {
-      if (appService?.hasContextMenu) {
+      if (useDirectBookContextMenu) {
+        handleContextMenu({ x: e.clientX, y: e.clientY });
+      } else if (appService?.hasContextMenu) {
         handleContextMenu({ x: e.clientX, y: e.clientY });
       } else if (appService?.isAndroidApp) {
         handleSelectItem();
@@ -534,7 +561,9 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
           if ('format' in item && !isSelectMode) focusBook(e, item);
         }}
         onPointerEnter={() => {
-          if (appService?.hasContextMenu && !appService.isLinuxApp) void ensureMenu();
+          if (!useDirectBookContextMenu && appService?.hasContextMenu && !appService.isLinuxApp) {
+            void ensureMenu();
+          }
         }}
         {...itemDataAttrs}
         {...handlers}
@@ -612,6 +641,29 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
           position={inAppMenuPosition}
           items={buildMenuItems()}
           onClose={() => setInAppMenuPosition(null)}
+        />
+      )}
+      {bookContextMenuPosition && 'format' in item && handleAssignShelves && (
+        <BookContextMenu
+          book={item}
+          position={bookContextMenuPosition}
+          isSelected={itemSelected}
+          currentManualShelf={currentManualShelf}
+          onAssignShelves={(book) => handleAssignShelves([book.hash])}
+          onRemoveFromShelf={
+            currentManualShelf && handleRemoveFromShelf
+              ? (book) => handleRemoveFromShelf([book.hash])
+              : undefined
+          }
+          onShowDetails={(book) => showBookDetailsModal(book)}
+          onSelect={(book) => {
+            if (!isSelectMode) handleSetSelectMode(true);
+            toggleSelection(book.hash);
+          }}
+          onDelete={(book) => {
+            eventDispatcher.dispatch('delete-books', { ids: [book.hash] });
+          }}
+          onClose={() => setBookContextMenuPosition(null)}
         />
       )}
     </div>

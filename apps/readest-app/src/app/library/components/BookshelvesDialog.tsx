@@ -66,6 +66,7 @@ import {
   resolveBookshelfLayout,
   bookshelfSchema,
   createBookshelf,
+  createManualBookshelf,
   defaultBookshelves,
   insertBookshelf,
   isBuiltinBookshelf,
@@ -577,7 +578,7 @@ export function BookshelvesEditor({
   const addBookshelf = () => {
     let number = 1;
     while (draft.some((s) => s.name === _('New bookshelf {{number}}', { number }))) number++;
-    const shelf = createBookshelf(_('New bookshelf {{number}}', { number }));
+    const shelf = createManualBookshelf(_('New bookshelf {{number}}', { number }));
     setDraft(insertBookshelf(draft, shelf));
     setSelectedId(shelf.id);
   };
@@ -802,11 +803,62 @@ export function BookshelvesEditor({
             {/* The catalog picks the books of its list, and their order. */}
             {!selected.opds && (
               <>
-                <BookshelfFilterEditor
-                  group={selected.filters}
-                  fields={fields}
-                  onChange={(filters) => update({ filters })}
-                />
+                {!isBuiltinBookshelf(selected.id) && (
+                  <BoxedList>
+                    <SettingsRow
+                      label={_('Shelf type')}
+                      description={
+                        selected.manual
+                          ? _('Only shows books you explicitly add')
+                          : _('Automatically matches books using filter rules')
+                      }
+                    >
+                      <SettingsSelect
+                        ariaLabel={_('Shelf type')}
+                        value={selected.manual ? 'manual' : 'smart'}
+                        options={[
+                          { value: 'manual', label: _('Manual') },
+                          { value: 'smart', label: _('Smart (Filter rules)') },
+                        ]}
+                        onChange={(e) => {
+                          if (e.target.value === 'manual') {
+                            update({
+                              manual: true,
+                              bookHashes: selected.bookHashes ?? [],
+                              exclusive: false,
+                              includeExclusiveBooks: true,
+                            });
+                          } else {
+                            update({
+                              manual: undefined,
+                              bookHashes: undefined,
+                            });
+                          }
+                        }}
+                      />
+                    </SettingsRow>
+                    {selected.manual && (
+                      <SettingsRow
+                        label={_('Books in this shelf')}
+                        description={_(
+                          'Right-click or long-press any book to add or remove it from this shelf.',
+                        )}
+                        asLabel={false}
+                      >
+                        <span className='text-base-content/75 text-sm font-medium tabular-nums'>
+                          {selected.bookHashes?.length ?? 0}
+                        </span>
+                      </SettingsRow>
+                    )}
+                  </BoxedList>
+                )}
+                {!selected.manual && (
+                  <BookshelfFilterEditor
+                    group={selected.filters}
+                    fields={fields}
+                    onChange={(filters) => update({ filters })}
+                  />
+                )}
                 <fieldset className='eink-bordered border-base-200 min-w-0 rounded-lg border ps-4'>
                   <legend className='-ms-1 px-1 text-sm'>{_('Grouping')}</legend>
                   <div className='divide-base-200 divide-y'>
@@ -898,56 +950,60 @@ export function BookshelvesEditor({
                   </div>
                 </fieldset>
                 <BoxedList>
-                  <SettingsSwitchRow
-                    label={_('Exclusive')}
-                    description={
-                      selected.id === FINISHED_BOOKSHELF_ID
-                        ? _('Matching books take priority over other exclusive shelves')
-                        : priorityShelf
-                          ? _(
-                              '“{{name}}” takes priority, then exclusive shelves follow tab order',
-                              {
-                                name: priorityShelf.name || _(bookshelfName(priorityShelf)),
-                              },
-                            )
-                          : _('Matching books belong to the first enabled exclusive shelf')
-                    }
-                    checked={selected.exclusive}
-                    disabled={
-                      !selected.exclusive &&
-                      !bookshelfSchema.safeParse({
-                        ...selected,
-                        exclusive: true,
-                        includeExclusiveBooks: false,
-                      }).success
-                    }
-                    onChange={() => {
-                      // Exclusive shelves cannot include other exclusive shelves, so remember the
-                      // choice while it is forced off and restore it when Exclusive goes off again.
-                      if (selected.exclusive)
-                        update({
-                          exclusive: false,
-                          includeExclusiveBooks:
-                            includeBeforeExclusive.current.get(selected.id) ??
-                            selected.includeExclusiveBooks,
-                        });
-                      else {
-                        includeBeforeExclusive.current.set(
-                          selected.id,
-                          selected.includeExclusiveBooks,
-                        );
-                        update({ exclusive: true, includeExclusiveBooks: false });
-                      }
-                    }}
-                  />
-                  <SettingsSwitchRow
-                    label={_('Include books from exclusive shelves')}
-                    checked={selected.includeExclusiveBooks}
-                    disabled={selected.exclusive}
-                    onChange={() =>
-                      update({ includeExclusiveBooks: !selected.includeExclusiveBooks })
-                    }
-                  />
+                  {!selected.manual && (
+                    <>
+                      <SettingsSwitchRow
+                        label={_('Exclusive')}
+                        description={
+                          selected.id === FINISHED_BOOKSHELF_ID
+                            ? _('Matching books take priority over other exclusive shelves')
+                            : priorityShelf
+                              ? _(
+                                  '“{{name}}” takes priority, then exclusive shelves follow tab order',
+                                  {
+                                    name: priorityShelf.name || _(bookshelfName(priorityShelf)),
+                                  },
+                                )
+                              : _('Matching books belong to the first enabled exclusive shelf')
+                        }
+                        checked={selected.exclusive}
+                        disabled={
+                          !selected.exclusive &&
+                          !bookshelfSchema.safeParse({
+                            ...selected,
+                            exclusive: true,
+                            includeExclusiveBooks: false,
+                          }).success
+                        }
+                        onChange={() => {
+                          // Exclusive shelves cannot include other exclusive shelves, so remember the
+                          // choice while it is forced off and restore it when Exclusive goes off again.
+                          if (selected.exclusive)
+                            update({
+                              exclusive: false,
+                              includeExclusiveBooks:
+                                includeBeforeExclusive.current.get(selected.id) ??
+                                selected.includeExclusiveBooks,
+                            });
+                          else {
+                            includeBeforeExclusive.current.set(
+                              selected.id,
+                              selected.includeExclusiveBooks,
+                            );
+                            update({ exclusive: true, includeExclusiveBooks: false });
+                          }
+                        }}
+                      />
+                      <SettingsSwitchRow
+                        label={_('Include books from exclusive shelves')}
+                        checked={selected.includeExclusiveBooks}
+                        disabled={selected.exclusive}
+                        onChange={() =>
+                          update({ includeExclusiveBooks: !selected.includeExclusiveBooks })
+                        }
+                      />
+                    </>
+                  )}
                   {!isBuiltinBookshelf(selected.id) && (
                     <SettingsSwitchRow
                       label={_('Share X-Ray across bookshelf')}
@@ -1066,13 +1122,16 @@ export function BookshelvesEditor({
                   setDraft((shelves) =>
                     shelves.map((s) => {
                       if (s.id !== shelf.id) return s;
-                      // A custom shelf is defined by its filters; only its display settings reset.
+                      // A custom shelf is defined by its filters (or manual membership); only display settings reset.
                       const defaults = builtin || {
-                        ...createBookshelf(s.name, s.id),
+                        ...(s.manual
+                          ? createManualBookshelf(s.name, s.id)
+                          : createBookshelf(s.name, s.id)),
                         filters: s.filters,
                         exclusive: s.exclusive,
                         includeExclusiveBooks: s.includeExclusiveBooks,
                         shareXRay: s.shareXRay,
+                        ...(s.manual ? { manual: true, bookHashes: s.bookHashes ?? [] } : {}),
                         opds: s.opds,
                       };
                       return {

@@ -1,6 +1,8 @@
 import clsx from 'clsx';
 import { useEffect, useRef } from 'react';
 import {
+  MdBookmarkRemove,
+  MdCollectionsBookmark,
   MdDelete,
   MdOpenInNew,
   MdOutlineCancel,
@@ -32,6 +34,8 @@ interface SelectModeActionsProps {
   // selected book is either already on this device or was never uploaded.
   canDownload?: boolean;
   onOpen: () => void;
+  onAssignShelves?: () => void;
+  onRemoveFromShelf?: () => void;
   onGroup: () => void;
   onTag: () => void;
   onDetails: () => void;
@@ -67,6 +71,8 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
   sendEnabled = true,
   canDownload = false,
   onOpen,
+  onAssignShelves,
+  onRemoveFromShelf,
   onGroup,
   onTag,
   onDetails,
@@ -135,6 +141,34 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
           <MdOpenInNew />
           <div>{_('Open')}</div>
         </button>
+        {onAssignShelves && (
+          <button
+            onClick={onAssignShelves}
+            disabled={!hasSelection}
+            title={_('Add to shelves...')}
+            className={clsx(
+              'flex flex-col items-center justify-center gap-1',
+              !hasSelection && 'btn-disabled opacity-50',
+            )}
+          >
+            <MdCollectionsBookmark />
+            <div>{_('Shelves')}</div>
+          </button>
+        )}
+        {onRemoveFromShelf && (
+          <button
+            onClick={onRemoveFromShelf}
+            disabled={!hasSelection}
+            title={_('Remove from this shelf')}
+            className={clsx(
+              'flex flex-col items-center justify-center gap-1',
+              !hasSelection && 'btn-disabled opacity-50',
+            )}
+          >
+            <MdBookmarkRemove />
+            <div>{_('Remove')}</div>
+          </button>
+        )}
         <button
           onClick={onGroup}
           className={clsx(

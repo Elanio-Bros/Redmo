@@ -1,8 +1,10 @@
 'use client';
 
 import clsx from 'clsx';
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  MdAdd,
+  MdCheck,
   MdChevronLeft,
   MdChevronRight,
   MdClose,
@@ -41,6 +43,7 @@ import {
   PODCASTS_BOOKSHELF_ID,
   RECENT_BOOKSHELF_ID,
 } from '@/services/bookshelves/definitions';
+import { createManualBookshelfAndSave } from '@/services/bookshelves/manualMembership';
 import { eventDispatcher } from '@/utils/event';
 import { getDirFromUILanguage } from '@/utils/rtl';
 
@@ -98,12 +101,32 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
   notesCount,
 }) => {
   const _ = useTranslation();
-  const { appService } = useEnv();
+  const { envConfig, appService } = useEnv();
   const { settings } = useSettingsStore();
   const { safeAreaInsets: insets, systemUIVisible, statusBarHeight } = useThemeStore();
   const absServers = useABSServerStore((s) => s.servers);
   const opdsLists = useOPDSShelfStore((s) => s.lists);
   const isRtl = getDirFromUILanguage() === 'rtl';
+
+  const [creatingShelf, setCreatingShelf] = useState(false);
+  const [newShelfName, setNewShelfName] = useState('');
+  const [savingNewShelf, setSavingNewShelf] = useState(false);
+  const newShelfInputRef = useRef<HTMLInputElement>(null);
+  const prevMobileOpenRef = useRef(mobileOpen);
+
+  useEffect(() => {
+    if (creatingShelf) {
+      requestAnimationFrame(() => newShelfInputRef.current?.focus());
+    }
+  }, [creatingShelf]);
+
+  useEffect(() => {
+    if (prevMobileOpenRef.current && !mobileOpen) {
+      setCreatingShelf(false);
+      setNewShelfName('');
+    }
+    prevMobileOpenRef.current = mobileOpen;
+  }, [mobileOpen]);
 
   const definitions = useMemo(
     () => readBookshelves(settings),
@@ -178,6 +201,43 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
   const handleManageBookshelves = () => {
     if (mobileOpen) onCloseMobile();
     eventDispatcher.dispatch('show-bookshelves');
+  };
+
+  const handleStartNewShelf = (isCompact: boolean) => {
+    if (isCompact) onToggleCollapse();
+    setNewShelfName('');
+    setCreatingShelf(true);
+  };
+
+  const handleCancelNewShelf = () => {
+    setCreatingShelf(false);
+    setNewShelfName('');
+  };
+
+  const handleCreateNewShelf = async () => {
+    const trimmed = newShelfName.trim();
+    if (!trimmed || savingNewShelf) return;
+    setSavingNewShelf(true);
+    try {
+      const created = await createManualBookshelfAndSave(
+        useSettingsStore.getState().settings,
+        envConfig,
+        trimmed,
+      );
+      if (created) {
+        setCreatingShelf(false);
+        setNewShelfName('');
+        onSelectShelf(created.id);
+        if (mobileOpen) onCloseMobile();
+      }
+    } catch {
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: _('Failed to create bookshelf.'),
+      });
+    } finally {
+      setSavingNewShelf(false);
+    }
   };
 
   const topPadding =
@@ -329,8 +389,72 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
         </ul>
       </nav>
 
-      {/* Footer: Manage Bookshelves */}
-      <div className='border-base-300/60 shrink-0 border-t p-2'>
+      {/* Footer: Quick + New Bookshelf & Manage Bookshelves */}
+      <div className='border-base-300/60 flex shrink-0 flex-col gap-1 border-t p-2'>
+        {!isCompact && creatingShelf ? (
+          <form
+            className='eink-bordered border-base-300 bg-base-200/50 flex flex-col gap-1.5 rounded-lg border p-2'
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleCreateNewShelf();
+            }}
+          >
+            <input
+              ref={newShelfInputRef}
+              type='text'
+              value={newShelfName}
+              maxLength={120}
+              disabled={savingNewShelf}
+              placeholder={_('Bookshelf name')}
+              aria-label={_('New bookshelf name')}
+              className='input input-sm eink-bordered bg-base-100 h-9 w-full text-sm'
+              onChange={(e) => setNewShelfName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleCancelNewShelf();
+                }
+              }}
+            />
+            <div className='flex items-center justify-end gap-1'>
+              <button
+                type='button'
+                disabled={savingNewShelf}
+                onClick={handleCancelNewShelf}
+                aria-label={_('Cancel')}
+                className='btn btn-ghost btn-xs eink-bordered h-8 min-h-8 px-2'
+              >
+                <MdClose aria-hidden='true' className='h-4 w-4' />
+                <span>{_('Cancel')}</span>
+              </button>
+              <button
+                type='submit'
+                disabled={!newShelfName.trim() || savingNewShelf}
+                aria-label={_('Create bookshelf')}
+                className='btn btn-primary btn-xs btn-contrast eink-bordered h-8 min-h-8 px-2'
+              >
+                <MdCheck aria-hidden='true' className='h-4 w-4' />
+                <span>{_('Create')}</span>
+              </button>
+            </div>
+          </form>
+        ) : (
+          <button
+            type='button'
+            onClick={() => handleStartNewShelf(isCompact)}
+            title={isCompact ? _('New Bookshelf') : undefined}
+            className={clsx(
+              'eink-bordered not-eink:transition-colors text-primary hover:bg-primary/10',
+              'flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium duration-150',
+              'focus-visible:ring-base-content/20 focus-visible:outline-hidden focus-visible:ring-2',
+              isCompact && 'justify-center px-0',
+            )}
+          >
+            <MdAdd aria-hidden='true' className='h-5 w-5 shrink-0' />
+            {!isCompact && <span className='truncate'>{_('New Bookshelf')}</span>}
+          </button>
+        )}
         <button
           type='button'
           onClick={handleManageBookshelves}

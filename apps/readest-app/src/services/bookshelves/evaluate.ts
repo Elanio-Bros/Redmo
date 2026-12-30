@@ -140,6 +140,11 @@ export const matchBookshelves = (
   new Map(
     definitions.map((definition): [string, Book[]] => {
       if (!bookshelfSchema.safeParse(definition).success) return [definition.id, []];
+      if (definition.manual) {
+        const allowed = new Set(definition.bookHashes ?? []);
+        if (allowed.size === 0) return [definition.id, []];
+        return [definition.id, books.filter((b) => !b.deletedAt && allowed.has(b.hash))];
+      }
       const match = compileFilter(definition.filters);
       return [definition.id, books.filter((b) => !b.deletedAt && match(b, now))];
     }),

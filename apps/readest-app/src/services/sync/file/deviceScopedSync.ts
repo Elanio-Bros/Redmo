@@ -803,24 +803,38 @@ export class DeviceScopedSyncEngine {
     // ── 3. Bookshelves (`devices/<deviceId>/bookshelves.json`) ───────────────
     if (categories.syncBookshelves && this.adapter.loadBookshelves) {
       try {
-        let mergedShelves = await this.adapter.loadBookshelves();
+        const stripLocalOnly = (state?: BookshelfState): BookshelfState | undefined => {
+          if (!state) return undefined;
+          const rows: BookshelfState['rows'] = {};
+          for (const [id, row] of Object.entries(state.rows || {})) {
+            const { localOnly: _localOnly, ...cleanRow } = row;
+            rows[id] = cleanRow;
+          }
+          return {
+            rows,
+            ...(state.legacySettingsMigrated ? { legacySettingsMigrated: true } : {}),
+          };
+        };
+
+        let mergedShelves = stripLocalOnly(await this.adapter.loadBookshelves());
         for (const peerId of peerIds) {
           const env = safeParseJson<DeviceBookshelvesEnvelope>(
             await this.provider.readText(buildDeviceBookshelvesPath(root, peerId)),
           );
           if (env?.schemaVersion === 1 && env.state) {
-            mergedShelves = mergeBookshelfStates(mergedShelves, env.state);
+            mergedShelves = mergeBookshelfStates(mergedShelves, stripLocalOnly(env.state));
           }
         }
         if (mergedShelves) {
+          const cleanMerged = stripLocalOnly(mergedShelves)!;
           if (strategy !== 'send' && this.adapter.saveBookshelves) {
-            await this.adapter.saveBookshelves(mergedShelves);
+            await this.adapter.saveBookshelves(cleanMerged);
           }
           if (strategy !== 'receive') {
             const out: DeviceBookshelvesEnvelope = {
               schemaVersion: 1,
               deviceId,
-              state: mergedShelves,
+              state: cleanMerged,
               updatedAt: Date.now(),
             };
             await writeJson(this.provider, buildDeviceBookshelvesPath(root, deviceId), out);

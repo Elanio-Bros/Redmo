@@ -88,6 +88,10 @@ export interface BookshelfDefinition {
   exclusive: boolean;
   includeExclusiveBooks: boolean;
   shareXRay?: boolean;
+  /** When true, shows only books explicitly added via `bookHashes` (starts empty). */
+  manual?: boolean;
+  /** Ordered, deduplicated list of book hashes belonging to this manual shelf. */
+  bookHashes?: string[];
   /** Shows this list instead of library books. */
   opds?: BookshelfOPDSList;
 }
