@@ -380,6 +380,16 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       ),
     [visibleBooks, definitions, uiLanguage, pageDurations, rawMatches, ownership, globalSortOrder],
   );
+  const bookShelfCountMap = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const result of results) {
+      if (!result.definition.enabled) continue;
+      for (const book of result.books) {
+        counts.set(book.hash, (counts.get(book.hash) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [results]);
   // Searching book contents inside an opened group stays inside that group,
   // read from the same shelf the group was opened from.
   const contentSearchBooks = useMemo(() => {
@@ -1459,7 +1469,13 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             showSeriesIndex={showSeriesIndex}
             currentManualShelf={currentManualShelf}
             handleAssignShelves={handleAssignShelves}
-            handleRemoveFromShelf={currentManualShelf ? removeBooksFromCurrentShelf : undefined}
+            handleRemoveFromShelf={
+              currentManualShelf &&
+              'hash' in item &&
+              (bookShelfCountMap.get(item.hash) ?? 0) > 1
+                ? removeBooksFromCurrentShelf
+                : undefined
+            }
           />
         </BookshelfDragItem>
       );
@@ -1483,6 +1499,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       showSeriesIndex,
       dragDisabled,
       currentManualShelf,
+      bookShelfCountMap,
       handleAssignShelves,
       removeBooksFromCurrentShelf,
     ],
@@ -1649,7 +1666,12 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             canDownload={downloadableBooks.length + absOfflineBooks.length > 0}
             onOpen={openSelectedBooks}
             onAssignShelves={assignSelectedBooksToShelves}
-            onRemoveFromShelf={currentManualShelf ? removeSelectedFromCurrentShelf : undefined}
+            onRemoveFromShelf={
+              currentManualShelf &&
+              selectedBooks.some((hash) => (bookShelfCountMap.get(hash) ?? 0) > 1)
+                ? removeSelectedFromCurrentShelf
+                : undefined
+            }
             onGroup={groupSelectedBooks}
             onTag={tagSelectedBooks}
             onDetails={openBookDetails}
