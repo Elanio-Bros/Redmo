@@ -119,11 +119,11 @@ interface BookshelfItemProps {
   handleUpdateReadingStatus: (book: Book, status: ReadingStatus | undefined) => void;
   showTimeRemaining: boolean;
   showSeriesIndex?: boolean;
-  /** Non-undefined ONLY when the user is currently viewing a manual bookshelf. */
-  currentManualShelf?: BookshelfDefinition;
+  /** Current shelf when removing from this shelf is supported (`default` or a manual shelf). */
+  currentShelf?: BookshelfDefinition;
   /** Opens AssignShelvesDialog for the given book hash(es). */
   handleAssignShelves?: (bookHashes: string[]) => void;
-  /** Removes the given book hash(es) ONLY from `currentManualShelf`. */
+  /** Removes the given book hash(es) ONLY from `currentShelf`. */
   handleRemoveFromShelf?: (bookHashes: string[]) => void;
 }
 
@@ -150,7 +150,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   handleUpdateReadingStatus,
   showTimeRemaining,
   showSeriesIndex,
-  currentManualShelf,
+  currentShelf,
   handleAssignShelves,
   handleRemoveFromShelf,
 }) => {
@@ -648,10 +648,10 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
           book={item}
           position={bookContextMenuPosition}
           isSelected={itemSelected}
-          currentManualShelf={currentManualShelf}
+          currentShelf={currentShelf}
           onAssignShelves={(book) => handleAssignShelves([book.hash])}
           onRemoveFromShelf={
-            currentManualShelf && handleRemoveFromShelf
+            currentShelf && handleRemoveFromShelf
               ? (book) => handleRemoveFromShelf([book.hash])
               : undefined
           }

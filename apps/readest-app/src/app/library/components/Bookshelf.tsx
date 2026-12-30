@@ -63,7 +63,7 @@ import {
 import { updateBookshelf } from '@/services/bookshelves/persistence';
 import {
   purgeBookFromAllManualShelves,
-  removeBooksFromManualShelf,
+  removeBooksFromShelf,
 } from '@/services/bookshelves/manualMembership';
 import { saveBookshelfGroupChanges } from '@/services/bookshelves/groupChanges';
 import {
@@ -79,7 +79,12 @@ import {
 } from '@/services/bookshelves/ordering';
 import { presentBookshelf } from '@/services/bookshelves/presentation';
 import type { BookshelfDefinition } from '@/types/bookshelf';
-import { resolveBookshelfLayout, viewModeLayout } from '@/services/bookshelves/definitions';
+import {
+  bookshelfName,
+  DEFAULT_BOOKSHELF_ID,
+  resolveBookshelfLayout,
+  viewModeLayout,
+} from '@/services/bookshelves/definitions';
 import BookshelfStream, { type ShelfSection } from './BookshelfStream';
 import { eventDispatcher } from '@/utils/event';
 import { getLocalBookFilename, seriesLabel } from '@/utils/book';
@@ -276,7 +281,13 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const [tagBookHashes, setTagBookHashes] = useState<string[] | null>(null);
   const [assignShelvesBookHashes, setAssignShelvesBookHashes] = useState<string[] | null>(null);
   const [importBookUrl] = useState(searchParams?.get('url') || '');
-  const currentManualShelf = !queryTerm && !unscopedGroup && activeShelf?.manual ? activeShelf : undefined;
+  const currentRemovableShelf =
+    !queryTerm &&
+    !unscopedGroup &&
+    activeShelf &&
+    (activeShelf.manual || activeShelf.id === DEFAULT_BOOKSHELF_ID)
+      ? activeShelf
+      : undefined;
 
   // Bumped by each deletion run and by Cancel; a run stops once it is stale.
   const deletionRunRef = useRef(0);
@@ -384,6 +395,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     const counts = new Map<string, number>();
     for (const result of results) {
       if (!result.definition.enabled) continue;
+      if (result.definition.id !== DEFAULT_BOOKSHELF_ID && !result.definition.manual) continue;
       for (const book of result.books) {
         counts.set(book.hash, (counts.get(book.hash) ?? 0) + 1);
       }
@@ -746,30 +758,33 @@ const Bookshelf: React.FC<BookshelfProps> = ({
 
   const removeBooksFromCurrentShelf = useCallback(
     async (hashes: string[]) => {
-      if (!currentManualShelf || hashes.length === 0) return;
-      await removeBooksFromManualShelf(
+      if (!currentRemovableShelf || hashes.length === 0) return;
+      const shelfLabel = _(bookshelfName(currentRemovableShelf));
+      await removeBooksFromShelf(
         useSettingsStore.getState().settings,
         envConfig,
-        currentManualShelf.id,
+        currentRemovableShelf.id,
         hashes,
       );
       eventDispatcher.dispatch('toast', {
         type: 'info',
         message:
           hashes.length === 1
-            ? _('Removed from “{{name}}”', { name: currentManualShelf.name })
+            ? _('Removed from “{{name}}”', { name: shelfLabel })
             : _('Removed {{count}} book(s) from “{{name}}”', {
                 count: hashes.length,
-                name: currentManualShelf.name,
+                name: shelfLabel,
               }),
         timeout: 2500,
       });
     },
-    [currentManualShelf, envConfig, _],
+    [currentRemovableShelf, envConfig, _],
   );
 
   const removeSelectedFromCurrentShelf = async () => {
-    const hashes = expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems);
+    const hashes = expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems).filter(
+      (hash) => (bookShelfCountMap.get(hash) ?? 0) > 1,
+    );
     if (hashes.length === 0) return;
     await removeBooksFromCurrentShelf(hashes);
     setSelectedBooks([]);
@@ -1467,10 +1482,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               resolveBookshelfMetadataSort(shelf).thenBy === 'timeRemaining'
             }
             showSeriesIndex={showSeriesIndex}
-            currentManualShelf={currentManualShelf}
+            currentShelf={currentRemovableShelf}
             handleAssignShelves={handleAssignShelves}
             handleRemoveFromShelf={
-              currentManualShelf &&
+              currentRemovableShelf &&
               'hash' in item &&
               (bookShelfCountMap.get(item.hash) ?? 0) > 1
                 ? removeBooksFromCurrentShelf
@@ -1498,7 +1513,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       booksTransferProgress,
       showSeriesIndex,
       dragDisabled,
-      currentManualShelf,
+      currentRemovableShelf,
       bookShelfCountMap,
       handleAssignShelves,
       removeBooksFromCurrentShelf,
@@ -1577,33 +1592,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           onProgress={onSearchProgress}
         />
       ) : !queryTerm && streamSections.length === 0 ? (
-        <div className='flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center'>
-          <button
-            type='button'
-            aria-label={_('Import Books')}
-            aria-haspopup='menu'
-            className={clsx(
-              'bookitem-main eink-bordered border-base-300 bg-base-100/50 hover:bg-base-300/50',
-              'flex aspect-28/41 w-32 items-center justify-center rounded-sm border',
-              'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
-            )}
-            onClick={(event) => handleImportBooks(event.currentTarget)}
-          >
-            <PiPlus aria-hidden className='text-base-content/60 size-10' />
-          </button>
-          <p className='text-base-content/75 text-base font-medium'>
-            {_('No books in this bookshelf')}
-          </p>
-          <p className='text-base-content/55 max-w-sm text-sm'>
-            {currentManualShelf
-              ? _(
-                  'Right-click or long-press any book in your library to add it to “{{name}}”.',
-                  { name: currentManualShelf.name },
-                )
-              : _(
-                  'Select another bookshelf from the sidebar or import books to populate this shelf.',
-                )}
-          </p>
+        <div className='flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto p-6'>
+          <LibraryEmptyState onImport={handleImportBooks} />
         </div>
       ) : (
         // The OverlayScrollbars root and the search results are siblings on
@@ -1680,7 +1670,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             onOpen={openSelectedBooks}
             onAssignShelves={assignSelectedBooksToShelves}
             onRemoveFromShelf={
-              currentManualShelf &&
+              currentRemovableShelf &&
               selectedBooks.some((hash) => (bookShelfCountMap.get(hash) ?? 0) > 1)
                 ? removeSelectedFromCurrentShelf
                 : undefined

@@ -145,8 +145,14 @@ export const matchBookshelves = (
         if (allowed.size === 0) return [definition.id, []];
         return [definition.id, books.filter((b) => !b.deletedAt && allowed.has(b.hash))];
       }
+      const excluded = definition.excludedBookHashes?.length
+        ? new Set(definition.excludedBookHashes)
+        : null;
       const match = compileFilter(definition.filters);
-      return [definition.id, books.filter((b) => !b.deletedAt && match(b, now))];
+      return [
+        definition.id,
+        books.filter((b) => !b.deletedAt && (!excluded || !excluded.has(b.hash)) && match(b, now)),
+      ];
     }),
   );
 /** Invalid shelves own nothing: `matchBookshelves` already gave them no matches. */

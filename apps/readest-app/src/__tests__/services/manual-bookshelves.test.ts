@@ -16,8 +16,10 @@ import {
 } from '@/services/bookshelves/evaluate';
 import {
   computeAddBooksToManualShelf,
+  computeAssignImportedBooksToManualShelf,
   computePurgeBookFromAllManualShelves,
   computeRemoveBooksFromManualShelf,
+  computeRemoveBooksFromShelf,
   computeSetBookManualShelves,
 } from '@/services/bookshelves/manualMembership';
 
@@ -186,5 +188,121 @@ describe('Manual Bookshelves (Moon+ Reader style, Option A)', () => {
 
     expect(smartResult.books.map((b) => b.hash)).toEqual([book2.hash]);
     expect(manualResult.books).toEqual([]);
+  });
+
+  it('imports a brand-new book into Manual Shelf A ONLY (excluded from default, shelf count = 1)', () => {
+    const shelfA = createManualBookshelf('Manga', '11111111-1111-4111-8111-111111111111');
+    let shelves = [...defaultBookshelves({}), shelfA];
+
+    // book1 & book2 are existing books in default; book3 is newly imported directly into Shelf A
+    shelves = computeAssignImportedBooksToManualShelf(shelves, shelfA.id, [book3.hash]);
+
+    // Schema validation still passes with excludedBookHashes populated
+    const defaultDef = shelves.find((s) => s.id === DEFAULT_BOOKSHELF_ID)!;
+    expect(bookshelfSchema.safeParse(defaultDef).success).toBe(true);
+    expect(defaultDef.excludedBookHashes).toEqual([book3.hash]);
+
+    const evaluated = evaluateBookshelves(allBooks, shelves);
+    const resDefault = evaluated.find((r) => r.definition.id === DEFAULT_BOOKSHELF_ID)!;
+    const resA = evaluated.find((r) => r.definition.id === shelfA.id)!;
+
+    // Existing books remain in default automatically; book3 is ONLY in Shelf A
+    expect(resDefault.books.map((b) => b.hash).sort()).toEqual([book1.hash, book2.hash].sort());
+    expect(resA.books.map((b) => b.hash)).toEqual([book3.hash]);
+
+    // Count across default + manual shelves for book3 is 1
+    const book3ShelfCount = evaluated.filter(
+      (r) =>
+        (r.definition.id === DEFAULT_BOOKSHELF_ID || r.definition.manual) &&
+        r.books.some((b) => b.hash === book3.hash),
+    ).length;
+    expect(book3ShelfCount).toBe(1);
+
+    // Removing book3 from its ONLY shelf (Shelf A) is blocked by the guard
+    const afterGuard = computeRemoveBooksFromShelf(shelves, shelfA.id, [book3.hash]);
+    expect(afterGuard.find((s) => s.id === shelfA.id)!.bookHashes).toEqual([book3.hash]);
+  });
+
+  it('adds a shelf-imported book to default (count = 2) and allows removing from either default or Shelf A', () => {
+    const shelfA = createManualBookshelf('Manga', '11111111-1111-4111-8111-111111111111');
+    const shelfB = createManualBookshelf('Favorites', '22222222-2222-4222-8222-222222222222');
+    let shelves = [...defaultBookshelves({}), shelfA, shelfB];
+
+    // Import book3 directly into Shelf A (excluded from default)
+    shelves = computeAssignImportedBooksToManualShelf(shelves, shelfA.id, [book3.hash]);
+
+    // Add book3 to default via computeSetBookManualShelves (checking both default and Shelf A)
+    shelves = computeSetBookManualShelves(
+      shelves,
+      [book3.hash],
+      [DEFAULT_BOOKSHELF_ID, shelfA.id],
+      [DEFAULT_BOOKSHELF_ID, shelfA.id, shelfB.id],
+    );
+
+    let evaluated = evaluateBookshelves(allBooks, shelves);
+    expect(
+      evaluated.find((r) => r.definition.id === DEFAULT_BOOKSHELF_ID)!.books.map((b) => b.hash),
+    ).toContain(book3.hash);
+    expect(
+      evaluated.find((r) => r.definition.id === shelfA.id)!.books.map((b) => b.hash),
+    ).toContain(book3.hash);
+
+    // Now remove book3 from default -> stays in Shelf A!
+    const removedFromDefault = computeRemoveBooksFromShelf(shelves, DEFAULT_BOOKSHELF_ID, [
+      book3.hash,
+    ]);
+    evaluated = evaluateBookshelves(allBooks, removedFromDefault);
+    expect(
+      evaluated.find((r) => r.definition.id === DEFAULT_BOOKSHELF_ID)!.books.map((b) => b.hash),
+    ).not.toContain(book3.hash);
+    expect(
+      evaluated.find((r) => r.definition.id === shelfA.id)!.books.map((b) => b.hash),
+    ).toEqual([book3.hash]);
+
+    // Or remove book3 from Shelf A (from the 2-shelf state) -> stays in default!
+    const removedFromA = computeRemoveBooksFromShelf(shelves, shelfA.id, [book3.hash]);
+    evaluated = evaluateBookshelves(allBooks, removedFromA);
+    expect(
+      evaluated.find((r) => r.definition.id === DEFAULT_BOOKSHELF_ID)!.books.map((b) => b.hash),
+    ).toContain(book3.hash);
+    expect(
+      evaluated.find((r) => r.definition.id === shelfA.id)!.books.map((b) => b.hash),
+    ).toEqual([]);
+  });
+
+  it('guards against unchecking all shelves in computeSetBookManualShelves and removing a default-only book from default', () => {
+    const shelfA = createManualBookshelf('Sci-Fi', '11111111-1111-4111-8111-111111111111');
+    const shelves = [...defaultBookshelves({}), shelfA];
+
+    // book1 is ONLY in default -> cannot be removed from default
+    const afterRemoveDefault = computeRemoveBooksFromShelf(shelves, DEFAULT_BOOKSHELF_ID, [
+      book1.hash,
+    ]);
+    expect(
+      afterRemoveDefault.find((s) => s.id === DEFAULT_BOOKSHELF_ID)!.excludedBookHashes ?? [],
+    ).toEqual([]);
+
+    // Attempting to uncheck BOTH default and shelfA leaves book1 unchanged (still in default)
+    const afterUncheckAll = computeSetBookManualShelves(
+      shelves,
+      [book1.hash],
+      [],
+      [DEFAULT_BOOKSHELF_ID, shelfA.id],
+    );
+    expect(
+      afterUncheckAll.find((s) => s.id === DEFAULT_BOOKSHELF_ID)!.excludedBookHashes ?? [],
+    ).toEqual([]);
+  });
+
+  it('purging a deleted book cleans both manual bookHashes and default excludedBookHashes', () => {
+    const shelfA = createManualBookshelf('Manga', '11111111-1111-4111-8111-111111111111');
+    let shelves = [...defaultBookshelves({}), shelfA];
+    shelves = computeAssignImportedBooksToManualShelf(shelves, shelfA.id, [book1.hash, book2.hash]);
+
+    const purged = computePurgeBookFromAllManualShelves(shelves, [book1.hash]);
+    expect(purged.find((s) => s.id === shelfA.id)!.bookHashes).toEqual([book2.hash]);
+    expect(purged.find((s) => s.id === DEFAULT_BOOKSHELF_ID)!.excludedBookHashes).toEqual([
+      book2.hash,
+    ]);
   });
 });

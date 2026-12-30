@@ -22,7 +22,12 @@ import {
   toWatchedFolderImports,
 } from '@/services/bookService';
 import { getWatchedFolderGroupName } from '@/services/watchedFolderGroups';
-import { purgeBookFromAllManualShelves } from '@/services/bookshelves/manualMembership';
+import {
+  addBooksToManualShelf,
+  assignImportedBooksToManualShelf,
+  purgeBookFromAllManualShelves,
+} from '@/services/bookshelves/manualMembership';
+import { readBookshelves } from '@/services/bookshelves/state';
 import { debounce } from '@/utils/debounce';
 import { createSerialRunner, runWithConcurrency } from '@/utils/concurrency';
 import { createThrottledCheckpoint } from '@/utils/checkpoint';
@@ -365,6 +370,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     }
     return 'default';
   });
+  const activeShelfIdRef = useRef(activeShelfId);
+  activeShelfIdRef.current = activeShelfId;
   const activeTab: LibraryActiveTab = searchParams?.get('tab') === 'notes' ? 'notes' : 'books';
 
   useEffect(() => {
@@ -1124,6 +1131,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     options: { silent?: boolean; skipped?: string[] } = {},
   ): Promise<{ failedPaths: string[]; importedCount: number }> => {
     const { library } = useLibraryStore.getState();
+    const existingBookHashes = new Set(library.filter((b) => !b.deletedAt).map((b) => b.hash));
     // Build the lookup index ONCE per import batch so each book lookup is
     // O(1) instead of O(n) over the existing library. importBook also keeps
     // the index updated as new books are appended, so subsequent files in
@@ -1146,6 +1154,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     }
     const failedPaths: string[] = [];
     const successfulImports: string[] = [];
+    const importedHashes: string[] = [];
 
     // Readest's own Books/ prefix is resolved once at app init and persisted
     // in `settings.localBooksDir`. We hand it to `ingestFile` so the in-place
@@ -1241,6 +1250,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         );
         if (!book) return null;
         successfulImports.push(book.title);
+        importedHashes.push(book.hash);
         return [...retired, book];
       } catch (error) {
         const filename = typeof file === 'string' ? file : file.name;
@@ -1282,6 +1292,37 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       importNeedsSave = true;
       await checkpoint.flush();
       importNeedsSave = false;
+    }
+
+    // If the user interactively imported books while viewing a manual shelf,
+    // place brand-new books directly (and exclusively) into that manual shelf,
+    // and add already-existing library books to the manual shelf without
+    // removing them from `default`.
+    if (!options.silent && importedHashes.length > 0) {
+      const liveSettings = useSettingsStore.getState().settings;
+      const currentShelf = readBookshelves(liveSettings).find(
+        (s) => s.id === activeShelfIdRef.current,
+      );
+      if (currentShelf?.manual) {
+        const brandNewHashes = importedHashes.filter((h) => !existingBookHashes.has(h));
+        const alreadyInLibraryHashes = importedHashes.filter((h) => existingBookHashes.has(h));
+        if (brandNewHashes.length > 0) {
+          await assignImportedBooksToManualShelf(
+            useSettingsStore.getState().settings,
+            envConfig,
+            currentShelf.id,
+            brandNewHashes,
+          );
+        }
+        if (alreadyInLibraryHashes.length > 0) {
+          await addBooksToManualShelf(
+            useSettingsStore.getState().settings,
+            envConfig,
+            currentShelf.id,
+            alreadyInLibraryHashes,
+          );
+        }
+      }
     }
 
     pushLibrary();

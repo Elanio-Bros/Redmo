@@ -178,6 +178,7 @@ export const persistedBookshelfSchema: z.ZodType<BookshelfDefinition> = z
     shareXRay: z.boolean().optional(),
     manual: z.boolean().optional(),
     bookHashes: z.array(z.string().min(1).max(128)).max(5000).optional(),
+    excludedBookHashes: z.array(z.string().min(1).max(128)).max(5000).optional(),
     opds: z
       .object({
         url: z.string().min(1),

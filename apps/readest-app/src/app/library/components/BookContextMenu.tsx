@@ -25,8 +25,8 @@ export interface BookContextMenuProps {
   book: Book;
   position: { x: number; y: number };
   isSelected?: boolean;
-  /** Non-undefined ONLY when the user is currently viewing a manual bookshelf. */
-  currentManualShelf?: BookshelfDefinition;
+  /** Current shelf when removing from this shelf is supported (`default` or a manual shelf). */
+  currentShelf?: BookshelfDefinition;
   onAssignShelves: (book: Book) => void;
   onRemoveFromShelf?: (book: Book) => void;
   onShowDetails: (book: Book) => void;
@@ -39,7 +39,7 @@ const BookContextMenu: React.FC<BookContextMenuProps> = ({
   book,
   position,
   isSelected = false,
-  currentManualShelf,
+  currentShelf,
   onAssignShelves,
   onRemoveFromShelf,
   onShowDetails,
@@ -152,7 +152,7 @@ const BookContextMenu: React.FC<BookContextMenuProps> = ({
           <span className='truncate'>{_('Add to shelves...')}</span>
         </button>
 
-        {currentManualShelf && onRemoveFromShelf && (
+        {currentShelf && onRemoveFromShelf && (
           <button
             type='button'
             role='menuitem'

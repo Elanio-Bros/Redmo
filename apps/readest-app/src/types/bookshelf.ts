@@ -92,6 +92,8 @@ export interface BookshelfDefinition {
   manual?: boolean;
   /** Ordered, deduplicated list of book hashes belonging to this manual shelf. */
   bookHashes?: string[];
+  /** Book hashes explicitly excluded from this non-manual shelf (e.g. `default`). */
+  excludedBookHashes?: string[];
   /** Shows this list instead of library books. */
   opds?: BookshelfOPDSList;
 }

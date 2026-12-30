@@ -2,12 +2,14 @@
 
 import clsx from 'clsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MdAdd, MdCollectionsBookmark } from 'react-icons/md';
+import { MdAdd, MdCollectionsBookmark, MdLibraryBooks } from 'react-icons/md';
 
 import Dialog from '@/components/Dialog';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
+import { bookshelfName, DEFAULT_BOOKSHELF_ID } from '@/services/bookshelves/definitions';
 import { readBookshelves } from '@/services/bookshelves/state';
 import {
   createManualBookshelfAndSave,
@@ -21,6 +23,7 @@ interface ShelfCheckboxRowProps {
   id: string;
   name: string;
   count: number;
+  isDefault?: boolean;
   state: CheckboxState;
   onToggle: () => void;
 }
@@ -29,6 +32,7 @@ const ShelfCheckboxRow: React.FC<ShelfCheckboxRowProps> = ({
   id,
   name,
   count,
+  isDefault = false,
   state,
   onToggle,
 }) => {
@@ -39,6 +43,8 @@ const ShelfCheckboxRow: React.FC<ShelfCheckboxRowProps> = ({
       inputRef.current.indeterminate = state === 'indeterminate';
     }
   }, [state]);
+
+  const Icon = isDefault ? MdLibraryBooks : MdCollectionsBookmark;
 
   return (
     <label
@@ -56,7 +62,7 @@ const ShelfCheckboxRow: React.FC<ShelfCheckboxRowProps> = ({
         onChange={onToggle}
         className='checkbox checkbox-sm checkbox-primary shrink-0'
       />
-      <MdCollectionsBookmark aria-hidden='true' className='text-base-content/70 h-4 w-4 shrink-0' />
+      <Icon aria-hidden='true' className='text-base-content/70 h-4 w-4 shrink-0' />
       <span dir='auto' className='min-w-0 flex-1 truncate text-sm font-medium'>
         {name}
       </span>
@@ -85,13 +91,29 @@ const AssignShelvesDialog: React.FC<AssignShelvesDialogProps> = ({
   const _ = useTranslation();
   const { envConfig } = useEnv();
   const settings = useSettingsStore((s) => s.settings);
+  const library = useLibraryStore((s) => s.library);
 
-  const manualShelves = useMemo(
-    () => readBookshelves(settings).filter((shelf) => shelf.manual),
-    [settings],
+  const allShelves = useMemo(() => readBookshelves(settings), [settings]);
+  const defaultShelf = useMemo(
+    () => allShelves.find((shelf) => shelf.id === DEFAULT_BOOKSHELF_ID),
+    [allShelves],
   );
+  const manualShelves = useMemo(
+    () => allShelves.filter((shelf) => shelf.manual),
+    [allShelves],
+  );
+  const assignableShelves = useMemo(
+    () => (defaultShelf ? [defaultShelf, ...manualShelves] : manualShelves),
+    [defaultShelf, manualShelves],
+  );
+  const defaultBookCount = useMemo(() => {
+    if (!defaultShelf) return 0;
+    const excluded = new Set(defaultShelf.excludedBookHashes ?? []);
+    return library.filter((b) => !b.deletedAt && !excluded.has(b.hash)).length;
+  }, [library, defaultShelf]);
 
   const [shelfStates, setShelfStates] = useState<Record<string, CheckboxState>>({});
+  const [showMinShelfHint, setShowMinShelfHint] = useState(false);
   const [newShelfName, setNewShelfName] = useState('');
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -101,17 +123,25 @@ const AssignShelvesDialog: React.FC<AssignShelvesDialogProps> = ({
     if (!isOpen) return;
     const uniqueHashes = Array.from(new Set(bookHashes.filter(Boolean)));
     const initial: Record<string, CheckboxState> = {};
-    for (const shelf of manualShelves) {
-      const members = new Set(shelf.bookHashes ?? []);
+    for (const shelf of assignableShelves) {
       let inCount = 0;
-      for (const hash of uniqueHashes) {
-        if (members.has(hash)) inCount++;
+      if (shelf.id === DEFAULT_BOOKSHELF_ID) {
+        const excluded = new Set(shelf.excludedBookHashes ?? []);
+        for (const hash of uniqueHashes) {
+          if (!excluded.has(hash)) inCount++;
+        }
+      } else {
+        const members = new Set(shelf.bookHashes ?? []);
+        for (const hash of uniqueHashes) {
+          if (members.has(hash)) inCount++;
+        }
       }
       if (inCount === 0) initial[shelf.id] = 'unchecked';
       else if (inCount === uniqueHashes.length) initial[shelf.id] = 'checked';
       else initial[shelf.id] = 'indeterminate';
     }
     setShelfStates(initial);
+    setShowMinShelfHint(false);
     setNewShelfName('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, bookHashes]);
@@ -120,6 +150,16 @@ const AssignShelvesDialog: React.FC<AssignShelvesDialogProps> = ({
     setShelfStates((prev) => {
       const current = prev[shelfId] ?? 'unchecked';
       const next: CheckboxState = current === 'checked' ? 'unchecked' : 'checked';
+      if (next === 'unchecked') {
+        const remainingSelected = assignableShelves.some(
+          (s) => s.id !== shelfId && (prev[s.id] === 'checked' || prev[s.id] === 'indeterminate'),
+        );
+        if (!remainingSelected) {
+          setShowMinShelfHint(true);
+          return prev;
+        }
+      }
+      setShowMinShelfHint(false);
       return { ...prev, [shelfId]: next };
     });
   };
@@ -137,6 +177,7 @@ const AssignShelvesDialog: React.FC<AssignShelvesDialogProps> = ({
       );
       if (created) {
         setShelfStates((prev) => ({ ...prev, [created.id]: 'checked' }));
+        setShowMinShelfHint(false);
         setNewShelfName('');
       }
     } catch {
@@ -149,13 +190,17 @@ const AssignShelvesDialog: React.FC<AssignShelvesDialogProps> = ({
     }
   };
 
+  const hasAtLeastOneShelf = assignableShelves.some(
+    (s) => shelfStates[s.id] === 'checked' || shelfStates[s.id] === 'indeterminate',
+  );
+
   const handleSave = async () => {
-    if (saving) return;
+    if (saving || !hasAtLeastOneShelf) return;
     setSaving(true);
     try {
       const decidedIds: string[] = [];
       const targetIds: string[] = [];
-      for (const shelf of manualShelves) {
+      for (const shelf of assignableShelves) {
         const state = shelfStates[shelf.id];
         if (state === 'checked') {
           decidedIds.push(shelf.id);
@@ -229,27 +274,37 @@ const AssignShelvesDialog: React.FC<AssignShelvesDialogProps> = ({
           </button>
         </form>
 
-        {/* Manual shelves checkbox list */}
+        {/* Assignable shelves checkbox list (Default + manual shelves) */}
         <div className='eink-bordered border-base-200 max-h-64 overflow-y-auto rounded-lg border p-1'>
-          {manualShelves.length === 0 ? (
+          {assignableShelves.length === 0 ? (
             <div className='text-base-content/60 px-3 py-6 text-center text-sm'>
               {_('No manual shelves yet. Create one above to organize your books.')}
             </div>
           ) : (
             <div className='flex flex-col gap-0.5'>
-              {manualShelves.map((shelf) => (
-                <ShelfCheckboxRow
-                  key={shelf.id}
-                  id={shelf.id}
-                  name={shelf.name}
-                  count={shelf.bookHashes?.length ?? 0}
-                  state={shelfStates[shelf.id] ?? 'unchecked'}
-                  onToggle={() => handleToggleShelf(shelf.id)}
-                />
-              ))}
+              {assignableShelves.map((shelf) => {
+                const isDefault = shelf.id === DEFAULT_BOOKSHELF_ID;
+                return (
+                  <ShelfCheckboxRow
+                    key={shelf.id}
+                    id={shelf.id}
+                    name={isDefault ? _(bookshelfName(shelf)) : shelf.name}
+                    count={isDefault ? defaultBookCount : (shelf.bookHashes?.length ?? 0)}
+                    isDefault={isDefault}
+                    state={shelfStates[shelf.id] ?? 'unchecked'}
+                    onToggle={() => handleToggleShelf(shelf.id)}
+                  />
+                );
+              })}
             </div>
           )}
         </div>
+
+        {showMinShelfHint && (
+          <p role='status' className='text-warning text-xs'>
+            {_('A book must belong to at least one shelf. To remove it completely, delete the book.')}
+          </p>
+        )}
 
         {/* Footer actions */}
         <div className='flex justify-end gap-2 pt-1'>
@@ -263,7 +318,7 @@ const AssignShelvesDialog: React.FC<AssignShelvesDialogProps> = ({
           </button>
           <button
             type='button'
-            disabled={saving || manualShelves.length === 0}
+            disabled={saving || !hasAtLeastOneShelf}
             onClick={() => void handleSave()}
             className='btn btn-primary btn-contrast eink-bordered min-h-11'
           >
