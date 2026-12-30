@@ -3579,5 +3579,15 @@
   "Save to palette": "Salvar na paleta",
   "Local Folder": "Pasta Local",
   "FTP / FTPS": "FTP / FTPS",
-  "Self-Hosted Server (Optional)": "Servidor Self-Hosted (Opcional)"
+  "Self-Hosted Server (Optional)": "Servidor Self-Hosted (Opcional)",
+  "Back to documents with notes": "Voltar para documentos com notas",
+  "Search highlights and notes in this document...": "Buscar destaques e notas neste documento...",
+  "Search highlights, notes, books, or authors...": "Buscar destaques, notas, livros ou autores...",
+  "Documents with highlights and notes will appear here. Open any document to view its marked passages.": "Os documentos com destaques e notas aparecerão aqui. Abra qualquer documento para ver os trechos marcados.",
+  "No matching highlights or notes in this document": "Nenhum destaque ou nota correspondente neste documento",
+  "{{count}} highlight(s)": "{{count}} marcação(ões)",
+  "{{count}} note(s)": "{{count}} nota(s)",
+  "Jump to Passage": "Ir para o trecho",
+  "With notes": "Com notas",
+  "Clear filters": "Limpar filtros"
 }

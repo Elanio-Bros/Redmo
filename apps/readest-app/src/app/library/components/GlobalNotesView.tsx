@@ -5,18 +5,19 @@ import dayjs from 'dayjs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import {
+  MdArrowBack,
+  MdChevronRight,
   MdClose,
   MdFormatQuote,
   MdMenuBook,
   MdOpenInNew,
   MdSearch,
-  MdSort,
-  MdViewAgenda,
 } from 'react-icons/md';
 
 import type { Book } from '@/types/book';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useThemeStore } from '@/store/themeStore';
 import {
@@ -38,20 +39,17 @@ export interface GlobalNotesViewProps {
   onNotesCountChange?: (count: number) => void;
 }
 
-type VirtualRow =
-  | {
-      kind: 'book-header';
-      key: string;
-      bookHash: string;
-      bookTitle: string;
-      bookAuthor: string;
-      count: number;
-    }
-  | {
-      kind: 'note';
-      key: string;
-      note: IndexedBookNote;
-    };
+interface BookNoteSummary {
+  bookHash: string;
+  bookTitle: string;
+  bookAuthor: string;
+  totalCount: number;
+  withNoteCount: number;
+  latestUpdatedAt: number;
+  colors: string[];
+  latestPreviewText: string;
+  latestPreviewColor: string;
+}
 
 const STYLE_LABELS: Record<string, string> = {
   highlight: 'Highlight',
@@ -75,7 +73,6 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
   const [selectedStyles, setSelectedStyles] = useState<string[]>([]);
   const [kindFilter, setKindFilter] = useState<'all' | 'notes'>('all');
   const [selectedBookHash, setSelectedBookHash] = useState<string>('');
-  const [groupByBook, setGroupByBook] = useState(false);
 
   const [notes, setNotes] = useState<IndexedBookNote[]>([]);
   const [facets, setFacets] = useState<GlobalNoteFacets | null>(null);
@@ -94,6 +91,12 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     }
     return map;
   }, [libraryBooks]);
+
+  // Escape / Android Back exits the selected book back to the list of annotated documents
+  useKeyDownActions({
+    onCancel: () => setSelectedBookHash(''),
+    enabled: !!selectedBookHash,
+  });
 
   // Debounce search query
   useEffect(() => {
@@ -164,7 +167,7 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
           kind: kindFilter,
           styles: selectedStyles.length > 0 ? selectedStyles : undefined,
           bookHash: selectedBookHash || undefined,
-          groupByBook,
+          groupByBook: false,
         }),
       ]);
       return { nextFacets, nextNotes };
@@ -194,7 +197,6 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     kindFilter,
     selectedStyles,
     selectedBookHash,
-    groupByBook,
     refreshTick,
     onNotesCountChange,
     _,
@@ -218,8 +220,7 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     debouncedQuery.length > 0 ||
     selectedColors.length > 0 ||
     selectedStyles.length > 0 ||
-    kindFilter !== 'all' ||
-    selectedBookHash !== '';
+    kindFilter !== 'all';
 
   const resetFilters = useCallback(() => {
     setSearchInput('');
@@ -227,46 +228,72 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     setSelectedColors([]);
     setSelectedStyles([]);
     setKindFilter('all');
-    setSelectedBookHash('');
   }, []);
 
-  // Build flat virtualized rows (including book group headers when groupByBook is true)
-  const virtualRows = useMemo<VirtualRow[]>(() => {
-    if (!groupByBook) {
-      return notes.map((note) => ({
-        kind: 'note',
-        key: `${note.bookHash}:${note.noteId}`,
-        note,
-      }));
-    }
-
-    const countsByBook = new Map<string, number>();
+  // Group matching notes by document for the top-level list of marked documents
+  const bookSummaries = useMemo<BookNoteSummary[]>(() => {
+    if (selectedBookHash) return [];
+    const byBook = new Map<string, BookNoteSummary>();
     for (const note of notes) {
-      countsByBook.set(note.bookHash, (countsByBook.get(note.bookHash) ?? 0) + 1);
-    }
-
-    const rows: VirtualRow[] = [];
-    let lastBookHash: string | null = null;
-    for (const note of notes) {
-      if (note.bookHash !== lastBookHash) {
-        lastBookHash = note.bookHash;
-        rows.push({
-          kind: 'book-header',
-          key: `book-header:${note.bookHash}`,
+      let entry = byBook.get(note.bookHash);
+      if (!entry) {
+        entry = {
           bookHash: note.bookHash,
           bookTitle: note.bookTitle,
           bookAuthor: note.bookAuthor,
-          count: countsByBook.get(note.bookHash) ?? 0,
-        });
+          totalCount: 0,
+          withNoteCount: 0,
+          latestUpdatedAt: note.updatedAt,
+          colors: [],
+          latestPreviewText: note.text || note.note,
+          latestPreviewColor: note.color,
+        };
+        byBook.set(note.bookHash, entry);
       }
-      rows.push({
-        kind: 'note',
-        key: `${note.bookHash}:${note.noteId}`,
-        note,
-      });
+      entry.totalCount += 1;
+      if (note.note.trim().length > 0) entry.withNoteCount += 1;
+      const colorKey = note.color.toLowerCase();
+      if (colorKey && !entry.colors.includes(colorKey)) {
+        entry.colors.push(colorKey);
+      }
+      if (note.updatedAt > entry.latestUpdatedAt) {
+        entry.latestUpdatedAt = note.updatedAt;
+        entry.latestPreviewText = note.text || note.note;
+        entry.latestPreviewColor = note.color;
+      }
     }
-    return rows;
-  }, [notes, groupByBook]);
+    return Array.from(byBook.values()).sort((a, b) => b.latestUpdatedAt - a.latestUpdatedAt);
+  }, [notes, selectedBookHash]);
+
+  // Selected document metadata for the detail header
+  const selectedBookMeta = useMemo(() => {
+    if (!selectedBookHash) return null;
+    const book = booksByHash.get(selectedBookHash);
+    const facetBook = facets?.books.find((b) => b.bookHash === selectedBookHash);
+    const firstNote = notes[0];
+    return {
+      title: book?.title || facetBook?.bookTitle || firstNote?.bookTitle || _('Untitled'),
+      author: book?.author || facetBook?.bookAuthor || firstNote?.bookAuthor || '',
+    };
+  }, [selectedBookHash, booksByHash, facets, notes]);
+
+  // Color chips: when inside a document, compute counts for that document if no color filter is active
+  const visibleColors = useMemo(() => {
+    if (!selectedBookHash) {
+      return facets?.colors ?? [];
+    }
+    const counts = new Map<string, number>();
+    for (const note of notes) {
+      const key = note.color.toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    for (const c of selectedColors) {
+      if (!counts.has(c)) counts.set(c, 0);
+    }
+    return Array.from(counts.entries())
+      .map(([color, count]) => ({ color, count }))
+      .sort((a, b) => b.count - a.count || a.color.localeCompare(b.color));
+  }, [selectedBookHash, facets, notes, selectedColors]);
 
   const resolveColorHex = useCallback(
     (color: string): string => {
@@ -290,6 +317,34 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
       aria-label={_('Notes & Highlights')}
       className='flex min-h-0 flex-1 flex-col overflow-hidden'
     >
+      {/* Selected document breadcrumb header */}
+      {selectedBookHash && selectedBookMeta && (
+        <div className='border-base-300/60 bg-base-100/80 eink:bg-base-100 flex shrink-0 items-center gap-2 border-b px-4 py-2.5'>
+          <button
+            type='button'
+            onClick={() => setSelectedBookHash('')}
+            aria-label={_('Back to documents with notes')}
+            className='btn btn-ghost btn-sm eink-bordered h-9 min-h-9 gap-1.5 rounded-lg px-2.5'
+          >
+            <MdArrowBack aria-hidden='true' className='h-4 w-4 rtl:-scale-x-100' />
+            <span>{_('Back')}</span>
+          </button>
+          <div className='min-w-0 flex-1'>
+            <h2 className='text-base-content truncate text-sm font-semibold' dir='auto'>
+              {selectedBookMeta.title}
+            </h2>
+            {selectedBookMeta.author && (
+              <p className='text-base-content/60 truncate text-xs' dir='auto'>
+                {selectedBookMeta.author}
+              </p>
+            )}
+          </div>
+          <span className='bg-base-300/70 text-base-content/70 shrink-0 rounded-full px-2.5 py-0.5 text-xs tabular-nums'>
+            {notes.length}
+          </span>
+        </div>
+      )}
+
       {/* Filter & Search Toolbar */}
       <div className='border-base-300/60 bg-base-100/50 eink:bg-base-100 flex shrink-0 flex-col gap-2.5 border-b px-4 py-3'>
         <div className='flex flex-wrap items-center gap-2'>
@@ -303,7 +358,11 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
               type='text'
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={_('Search highlights, notes, books, or authors...')}
+              placeholder={
+                selectedBookHash
+                  ? _('Search highlights and notes in this document...')
+                  : _('Search highlights, notes, books, or authors...')
+              }
               aria-label={_('Search highlights and notes')}
               spellCheck='false'
               className={clsx(
@@ -326,171 +385,121 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
             )}
           </div>
 
-          {/* Kind toggle: All / With notes */}
+          {/* Kind filter: All / With notes */}
           <div
             role='group'
-            aria-label={_('Filter by note kind')}
-            className='border-base-300/80 eink-bordered inline-flex shrink-0 overflow-hidden rounded-lg border'
+            aria-label={_('Filter by type')}
+            className='eink-bordered border-base-300/80 bg-base-200/60 eink:bg-base-100 inline-flex rounded-lg border p-0.5'
           >
             <button
               type='button'
               onClick={() => setKindFilter('all')}
               aria-pressed={kindFilter === 'all'}
               className={clsx(
-                'h-9 px-3 text-xs font-medium',
+                'h-8 rounded-md px-2.5 text-xs font-medium',
                 kindFilter === 'all'
-                  ? 'bg-primary/15 text-primary btn-contrast font-semibold'
-                  : 'bg-base-100 text-base-content/75 hover:bg-base-200/70',
+                  ? 'bg-base-100 text-base-content btn-contrast shadow-xs'
+                  : 'text-base-content/70 hover:text-base-content',
               )}
             >
               {_('All')}
-              {facets ? ` (${facets.total})` : ''}
             </button>
             <button
               type='button'
               onClick={() => setKindFilter('notes')}
               aria-pressed={kindFilter === 'notes'}
               className={clsx(
-                'border-base-300/80 h-9 border-s px-3 text-xs font-medium',
+                'h-8 rounded-md px-2.5 text-xs font-medium',
                 kindFilter === 'notes'
-                  ? 'bg-primary/15 text-primary btn-contrast font-semibold'
-                  : 'bg-base-100 text-base-content/75 hover:bg-base-200/70',
+                  ? 'bg-base-100 text-base-content btn-contrast shadow-xs'
+                  : 'text-base-content/70 hover:text-base-content',
               )}
             >
               {_('With notes')}
-              {facets ? ` (${facets.withNotes})` : ''}
             </button>
           </div>
-
-          {/* Grouping toggle: Recent / By Book */}
-          <div
-            role='group'
-            aria-label={_('Group notes')}
-            className='border-base-300/80 eink-bordered inline-flex shrink-0 overflow-hidden rounded-lg border'
-          >
-            <button
-              type='button'
-              onClick={() => setGroupByBook(false)}
-              aria-pressed={!groupByBook}
-              className={clsx(
-                'flex h-9 items-center gap-1.5 px-3 text-xs font-medium',
-                !groupByBook
-                  ? 'bg-primary/15 text-primary btn-contrast font-semibold'
-                  : 'bg-base-100 text-base-content/75 hover:bg-base-200/70',
-              )}
-            >
-              <MdSort aria-hidden='true' className='h-4 w-4' />
-              {_('Recent')}
-            </button>
-            <button
-              type='button'
-              onClick={() => setGroupByBook(true)}
-              aria-pressed={groupByBook}
-              className={clsx(
-                'border-base-300/80 flex h-9 items-center gap-1.5 border-s px-3 text-xs font-medium',
-                groupByBook
-                  ? 'bg-primary/15 text-primary btn-contrast font-semibold'
-                  : 'bg-base-100 text-base-content/75 hover:bg-base-200/70',
-              )}
-            >
-              <MdViewAgenda aria-hidden='true' className='h-4 w-4' />
-              {_('By Book')}
-            </button>
-          </div>
-
-          {/* Optional Book filter dropdown */}
-          {facets && facets.books.length > 1 && (
-            <select
-              value={selectedBookHash}
-              onChange={(e) => setSelectedBookHash(e.target.value)}
-              aria-label={_('Filter by book')}
-              className='select select-sm bg-base-100 border-base-300/80 eink-bordered h-9 max-w-[220px] rounded-lg text-xs'
-            >
-              <option value=''>{_('All Books')}</option>
-              {facets.books.map((book) => (
-                <option key={book.bookHash} value={book.bookHash}>
-                  {book.bookTitle || _('Untitled')} ({book.count})
-                </option>
-              ))}
-            </select>
-          )}
         </div>
 
-        {/* Dynamic Color Chips + Style Filter Chips */}
-        {facets && (facets.colors.length > 0 || facets.styles.length > 1) && (
-          <div className='flex flex-wrap items-center gap-1.5'>
-            {facets.colors.map(({ color, count }) => {
-              const hex = resolveColorHex(color);
-              const isSelected = selectedColors.includes(color.toLowerCase());
-              const label = resolveColorName(color);
+        {/* Color & Style Filter Chips */}
+        <div className='flex flex-wrap items-center gap-1.5'>
+          {visibleColors.map(({ color, count }) => {
+            const normalized = color.toLowerCase();
+            const isSelected = selectedColors.includes(normalized);
+            const hex = resolveColorHex(color);
+            const colorLabel = resolveColorName(color);
+            return (
+              <button
+                key={normalized}
+                type='button'
+                onClick={() => toggleColor(normalized)}
+                aria-pressed={isSelected}
+                title={colorLabel}
+                className={clsx(
+                  'eink-bordered inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors',
+                  isSelected
+                    ? 'border-primary bg-primary/15 text-primary btn-contrast'
+                    : 'border-base-300/80 bg-base-100 text-base-content/80 hover:border-base-content/30',
+                )}
+              >
+                <span
+                  aria-hidden='true'
+                  className='h-3 w-3 shrink-0 rounded-full border border-black/15'
+                  style={{ backgroundColor: hex }}
+                />
+                <span className='max-w-24 truncate'>{colorLabel}</span>
+                <span className='text-[11px] opacity-65 tabular-nums'>{count}</span>
+              </button>
+            );
+          })}
+
+          {facets && facets.styles.length > 1 && (
+            <div className='bg-base-300/70 mx-1 h-4 w-px' aria-hidden='true' />
+          )}
+
+          {facets &&
+            facets.styles.length > 1 &&
+            facets.styles.map(({ style, count }) => {
+              const normalized = style.toLowerCase();
+              const isSelected = selectedStyles.includes(normalized);
+              const label = _(STYLE_LABELS[normalized] ?? style);
               return (
                 <button
-                  key={color}
+                  key={normalized}
                   type='button'
-                  onClick={() => toggleColor(color)}
+                  onClick={() => toggleStyle(normalized)}
                   aria-pressed={isSelected}
-                  title={label}
                   className={clsx(
-                    'eink-bordered not-eink:transition-colors inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium',
+                    'eink-bordered inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
                     isSelected
-                      ? 'border-primary bg-primary/15 text-primary btn-contrast font-semibold'
-                      : 'border-base-300/80 bg-base-100 text-base-content/80 hover:bg-base-200/80',
+                      ? 'border-primary bg-primary/15 text-primary btn-contrast'
+                      : 'border-base-300/80 bg-base-100 text-base-content/75 hover:border-base-content/30',
                   )}
                 >
-                  <span
-                    aria-hidden='true'
-                    className='border-base-content/20 h-3 w-3 shrink-0 rounded-full border'
-                    style={{ backgroundColor: hex }}
-                  />
-                  <span className='max-w-[100px] truncate'>{label}</span>
-                  <span className='text-base-content/55 tabular-nums'>{count}</span>
+                  <span>{label}</span>
+                  <span className='text-[11px] opacity-65 tabular-nums'>{count}</span>
                 </button>
               );
             })}
 
-            {facets.styles.length > 1 && (
-              <>
-                <span className='bg-base-300 mx-1 h-4 w-[1px]' aria-hidden='true' />
-                {facets.styles.map(({ style, count }) => {
-                  const isSelected = selectedStyles.includes(style.toLowerCase());
-                  const label = _(STYLE_LABELS[style] ?? style);
-                  return (
-                    <button
-                      key={style}
-                      type='button'
-                      onClick={() => toggleStyle(style)}
-                      aria-pressed={isSelected}
-                      className={clsx(
-                        'eink-bordered not-eink:transition-colors inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium',
-                        isSelected
-                          ? 'border-primary bg-primary/15 text-primary btn-contrast font-semibold'
-                          : 'border-base-300/80 bg-base-100 text-base-content/75 hover:bg-base-200/80',
-                      )}
-                    >
-                      <span>{label}</span>
-                      <span className='text-base-content/55 tabular-nums'>{count}</span>
-                    </button>
-                  );
-                })}
-              </>
-            )}
+          {hasActiveFilters && (
+            <button
+              type='button'
+              onClick={resetFilters}
+              className='btn btn-ghost btn-xs text-base-content/70 ms-auto h-7 gap-1 px-2 text-xs'
+            >
+              <MdClose aria-hidden='true' className='h-3.5 w-3.5' />
+              <span>{_('Clear filters')}</span>
+            </button>
+          )}
+        </div>
 
-            {hasActiveFilters && (
-              <button
-                type='button'
-                onClick={resetFilters}
-                className='text-primary hover:underline ms-auto px-2 py-1 text-xs font-medium'
-              >
-                {_('Reset filters')}
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Backfill indexing indicator */}
+        {/* Indexing Progress Banner */}
         {indexingProgress && (
-          <div className='text-base-content/65 flex items-center gap-2 text-xs'>
-            <span className='truncate'>
+          <div
+            role='status'
+            className='text-base-content/70 flex items-center gap-2 text-xs'
+          >
+            <span>
               {_('Indexing notes ({{done}} / {{total}})...', {
                 done: indexingProgress.done,
                 total: indexingProgress.total,
@@ -522,23 +531,156 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
           <div className='text-base-content/60 flex h-full items-center justify-center p-6 text-sm'>
             {_('Loading notes & highlights...')}
           </div>
-        ) : virtualRows.length === 0 ? (
+        ) : !selectedBookHash ? (
+          /* Level 1: Documents/Books with Notes */
+          bookSummaries.length === 0 ? (
+            <div className='flex h-full flex-col items-center justify-center gap-3 p-6 text-center'>
+              <MdFormatQuote aria-hidden='true' className='text-base-content/30 h-12 w-12' />
+              <div className='space-y-1'>
+                <p className='text-base-content/85 text-base font-medium'>
+                  {hasActiveFilters
+                    ? _('No matching highlights or notes')
+                    : _('No highlights or notes yet')}
+                </p>
+                <p className='text-base-content/60 max-w-md text-sm'>
+                  {hasActiveFilters
+                    ? _('Try adjusting your search query or clearing active filters.')
+                    : _(
+                        'Documents with highlights and notes will appear here. Open any document to view its marked passages.',
+                      )}
+                </p>
+              </div>
+              {hasActiveFilters && (
+                <button
+                  type='button'
+                  onClick={resetFilters}
+                  className='btn btn-sm btn-outline eink-bordered btn-contrast'
+                >
+                  {_('Clear filters')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <Virtuoso
+              data={bookSummaries}
+              computeItemKey={(_index, summary) => summary.bookHash}
+              style={{ height: '100%' }}
+              components={{
+                Footer: () => (
+                  <div
+                    style={{
+                      height: `${Math.max(24, (safeAreaInsets?.bottom ?? 0) + 16)}px`,
+                    }}
+                  />
+                ),
+              }}
+              itemContent={(_index, summary) => {
+                const dateLabel = summary.latestUpdatedAt
+                  ? dayjs(summary.latestUpdatedAt).format('YYYY-MM-DD HH:mm')
+                  : '';
+                const previewHex = resolveColorHex(summary.latestPreviewColor);
+                const visibleDots = summary.colors.slice(0, 6);
+                const extraColorCount = Math.max(0, summary.colors.length - visibleDots.length);
+
+                return (
+                  <div className='px-4 py-1.5'>
+                    <button
+                      type='button'
+                      onClick={() => setSelectedBookHash(summary.bookHash)}
+                      className={clsx(
+                        'bg-base-100 border-base-300/70 eink-bordered w-full rounded-xl border p-3.5 text-start shadow-xs',
+                        'not-eink:transition-colors hover:border-base-content/30 hover:bg-base-200/30',
+                        'focus-visible:ring-base-content/20 focus-visible:outline-hidden focus-visible:ring-2',
+                      )}
+                    >
+                      <div className='flex items-start gap-3'>
+                        <div className='bg-base-200/80 eink-bordered flex h-10 w-10 shrink-0 items-center justify-center rounded-lg'>
+                          <MdMenuBook
+                            aria-hidden='true'
+                            className='text-base-content/65 h-5 w-5'
+                          />
+                        </div>
+                        <div className='min-w-0 flex-1'>
+                          <div className='flex items-center justify-between gap-2'>
+                            <h3
+                              className='text-base-content truncate text-sm font-semibold'
+                              dir='auto'
+                            >
+                              {summary.bookTitle || _('Untitled')}
+                            </h3>
+                            <MdChevronRight
+                              aria-hidden='true'
+                              className='text-base-content/45 h-5 w-5 shrink-0 rtl:-scale-x-100'
+                            />
+                          </div>
+                          {summary.bookAuthor && (
+                            <p
+                              className='text-base-content/60 truncate text-xs'
+                              dir='auto'
+                            >
+                              {summary.bookAuthor}
+                            </p>
+                          )}
+
+                          <div className='mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs'>
+                            <span className='bg-base-200/90 text-base-content/80 rounded-full px-2 py-0.5 font-medium tabular-nums'>
+                              {_('{{count}} highlight(s)', { count: summary.totalCount })}
+                            </span>
+                            {summary.withNoteCount > 0 && (
+                              <span className='text-base-content/65 tabular-nums'>
+                                {_('{{count}} note(s)', { count: summary.withNoteCount })}
+                              </span>
+                            )}
+                            {visibleDots.length > 0 && (
+                              <span className='inline-flex items-center gap-1'>
+                                {visibleDots.map((c) => (
+                                  <span
+                                    key={c}
+                                    aria-hidden='true'
+                                    className='h-2.5 w-2.5 rounded-full border border-black/15'
+                                    style={{ backgroundColor: resolveColorHex(c) }}
+                                  />
+                                ))}
+                                {extraColorCount > 0 && (
+                                  <span className='text-base-content/55 text-[11px] tabular-nums'>
+                                    +{extraColorCount}
+                                  </span>
+                                )}
+                              </span>
+                            )}
+                            {dateLabel && (
+                              <span className='text-base-content/50 ms-auto tabular-nums'>
+                                {dateLabel}
+                              </span>
+                            )}
+                          </div>
+
+                          {summary.latestPreviewText && (
+                            <p
+                              dir='auto'
+                              className='text-base-content/70 mt-2 line-clamp-2 rounded-e-sm border-s-2 ps-2 text-xs leading-relaxed'
+                              style={{
+                                borderInlineStartColor: `color-mix(in srgb, ${previewHex} 85%, transparent)`,
+                              }}
+                            >
+                              {summary.latestPreviewText}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+                );
+              }}
+            />
+          )
+        ) : notes.length === 0 ? (
+          /* Level 2: Empty state inside selected document */
           <div className='flex h-full flex-col items-center justify-center gap-3 p-6 text-center'>
             <MdFormatQuote aria-hidden='true' className='text-base-content/30 h-12 w-12' />
-            <div className='space-y-1'>
-              <p className='text-base-content/85 text-base font-medium'>
-                {hasActiveFilters
-                  ? _('No matching highlights or notes')
-                  : _('No highlights or notes yet')}
-              </p>
-              <p className='text-base-content/60 max-w-md text-sm'>
-                {hasActiveFilters
-                  ? _('Try adjusting your search query or clearing active filters.')
-                  : _(
-                      'Highlights and notes you create in your books will appear here for quick search and navigation.',
-                    )}
-              </p>
-            </div>
+            <p className='text-base-content/85 text-base font-medium'>
+              {_('No matching highlights or notes in this document')}
+            </p>
             {hasActiveFilters && (
               <button
                 type='button'
@@ -550,9 +692,10 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
             )}
           </div>
         ) : (
+          /* Level 2: Notes & Highlights marked in the selected document */
           <Virtuoso
-            data={virtualRows}
-            computeItemKey={(_index, row) => row.key}
+            data={notes}
+            computeItemKey={(_index, note) => `${note.bookHash}:${note.noteId}`}
             style={{ height: '100%' }}
             components={{
               Footer: () => (
@@ -563,35 +706,7 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                 />
               ),
             }}
-            itemContent={(_index, row) => {
-              if (row.kind === 'book-header') {
-                return (
-                  <div className='px-4 pt-4 pb-1.5'>
-                    <div className='border-base-300/70 flex items-center gap-2 border-b pb-1.5'>
-                      <MdMenuBook
-                        aria-hidden='true'
-                        className='text-base-content/55 h-4 w-4 shrink-0'
-                      />
-                      <span className='text-base-content truncate text-sm font-semibold' dir='auto'>
-                        {row.bookTitle || _('Untitled')}
-                      </span>
-                      {row.bookAuthor && (
-                        <span
-                          className='text-base-content/60 truncate text-xs'
-                          dir='auto'
-                        >
-                          — {row.bookAuthor}
-                        </span>
-                      )}
-                      <span className='bg-base-300/70 text-base-content/65 ms-auto shrink-0 rounded-full px-2 py-0.5 text-xs tabular-nums'>
-                        {row.count}
-                      </span>
-                    </div>
-                  </div>
-                );
-              }
-
-              const { note } = row;
+            itemContent={(_index, note) => {
               const book = booksByHash.get(note.bookHash);
               const hex = resolveColorHex(note.color);
               const dateLabel = note.updatedAt
@@ -606,35 +721,14 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                       'not-eink:transition-colors hover:border-base-content/25',
                     )}
                   >
-                    {/* Header row: book info + jump button */}
                     <div className='mb-2 flex items-start justify-between gap-2'>
-                      <div className='min-w-0 flex-1'>
-                        {!groupByBook && (
-                          <div className='flex flex-wrap items-baseline gap-x-1.5'>
-                            <h3
-                              className='text-base-content truncate text-sm font-semibold'
-                              dir='auto'
-                            >
-                              {note.bookTitle || _('Untitled')}
-                            </h3>
-                            {note.bookAuthor && (
-                              <span
-                                className='text-base-content/60 truncate text-xs'
-                                dir='auto'
-                              >
-                                {note.bookAuthor}
-                              </span>
-                            )}
-                          </div>
+                      <div className='text-base-content/55 flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-xs'>
+                        {note.chapter && (
+                          <span className='truncate font-medium' dir='auto'>
+                            {note.chapter}
+                          </span>
                         )}
-                        <div className='text-base-content/55 flex flex-wrap items-center gap-x-2 text-xs'>
-                          {note.chapter && (
-                            <span className='truncate' dir='auto'>
-                              {note.chapter}
-                            </span>
-                          )}
-                          {dateLabel && <span className='tabular-nums'>{dateLabel}</span>}
-                        </div>
+                        {dateLabel && <span className='tabular-nums'>{dateLabel}</span>}
                       </div>
 
                       {book && note.cfi && (
@@ -653,7 +747,6 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                       )}
                     </div>
 
-                    {/* Excerpt with colored accent bar */}
                     {note.text && (
                       <blockquote
                         dir='auto'
@@ -667,7 +760,6 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                       </blockquote>
                     )}
 
-                    {/* User note */}
                     {note.note && (
                       <p
                         dir='auto'
