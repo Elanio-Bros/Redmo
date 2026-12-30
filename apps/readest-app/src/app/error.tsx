@@ -1,9 +1,9 @@
 'use client';
 
-import posthog from 'posthog-js';
 import { useEffect, useState } from 'react';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
+import { FORK_BRANDING } from '@/fork/branding';
 import { parseWebViewInfo } from '@/utils/ua';
 import { handleGlobalError } from '@/utils/error';
 
@@ -21,7 +21,6 @@ export default function ErrorPage({ error }: ErrorPageProps) {
   }, [appService]);
 
   useEffect(() => {
-    posthog.captureException(error);
     handleGlobalError(error);
   }, [appService, error]);
 
@@ -117,14 +116,16 @@ export default function ErrorPage({ error }: ErrorPageProps) {
             </div>
           </div>
 
-          <div className='border-base-300 mt-8 border-t pt-6'>
-            <p className='text-base-content/60 text-sm'>
-              {_('Need help?')}{' '}
-              <a href='mailto:support@readest.com' className='link link-primary'>
-                {_('Contact Support')}
-              </a>
-            </p>
-          </div>
+          {FORK_BRANDING.supportUrl && (
+            <div className='border-base-300 mt-8 border-t pt-6'>
+              <p className='text-base-content/60 text-sm'>
+                {_('Need help?')}{' '}
+                <a href={FORK_BRANDING.supportUrl} className='link link-primary'>
+                  {_('Contact Support')}
+                </a>
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>

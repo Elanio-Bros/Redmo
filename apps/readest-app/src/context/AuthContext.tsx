@@ -11,10 +11,8 @@ import {
   useRef,
 } from 'react';
 import { isAuthRetryableFetchError, User } from '@supabase/supabase-js';
-import { supabase } from '@/utils/supabase';
-import { claimGiftCards } from '@/libs/payment/gift/client';
+import { isSelfHostedServerConfigured, supabase } from '@/utils/supabase';
 import { fetchSyncDevices, hasDeviceLimit } from '@/libs/syncDevices';
-import posthog from 'posthog-js';
 
 interface AuthContextType {
   token: string | null;
@@ -28,13 +26,13 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [token, setToken] = useState<string | null>(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && isSelfHostedServerConfigured()) {
       return localStorage.getItem('token');
     }
     return null;
   });
   const [user, setUser] = useState<User | null>(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && isSelfHostedServerConfigured()) {
       const userJson = localStorage.getItem('user');
       return userJson ? JSON.parse(userJson) : null;
     }
@@ -44,6 +42,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const signingOut = useRef(false);
 
   useEffect(() => {
+    if (!isSelfHostedServerConfigured()) {
+      return;
+    }
     type Session = { access_token: string; refresh_token: string; user: User };
     // The SDK's latest report, so a device check that answers late can't
     // publish a session that has changed or ended since.
@@ -53,7 +54,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       localStorage.setItem('token', access_token);
       localStorage.setItem('refresh_token', refresh_token);
       localStorage.setItem('user', JSON.stringify(user));
-      posthog.identify(user.id);
       setToken(access_token);
       setUser(user);
     };
@@ -140,6 +140,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   // context value — without this, login/logout/refresh would be recreated on
   // every render and the memo would always invalidate.
   const refresh = useCallback(async () => {
+    if (!isSelfHostedServerConfigured()) return false;
     try {
       const { data, error } = await supabase.auth.refreshSession();
       return !error && !!data.session;
@@ -148,21 +149,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
-  const login = useCallback(
-    (newToken: string, newUser: User) => {
-      console.log('Logging in');
-      setToken(newToken);
-      setUser(newUser);
-      localStorage.setItem('token', newToken);
-      localStorage.setItem('user', JSON.stringify(newUser));
-      // Gift cards bought for this email reach the account at sign-in; the
-      // refreshed session then carries the gifted plan.
-      claimGiftCards()
-        .then((claimed) => (claimed > 0 ? refresh() : undefined))
-        .catch((error) => console.error('Failed to claim gift cards:', error));
-    },
-    [refresh],
-  );
+  const login = useCallback((newToken: string, newUser: User) => {
+    console.log('Logging in');
+    setToken(newToken);
+    setUser(newUser);
+    localStorage.setItem('token', newToken);
+    localStorage.setItem('user', JSON.stringify(newUser));
+  }, []);
 
   const logout = useCallback(async () => {
     console.log('Logging out');

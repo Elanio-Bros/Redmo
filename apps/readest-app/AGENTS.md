@@ -1,5 +1,7 @@
 ## Project Overview
 
+> **Fork Notice:** This is an offline-first, self-hosted-capable fork of Readest. Always read [`../../FORK_AI_GUIDE.md`](../../FORK_AI_GUIDE.md) and [`.agents/rules/fork.md`](.agents/rules/fork.md) before changing code or merging upstream updates.
+
 Readest is a cross-platform ebook reader built as a **Next.js 16 + Tauri v2** hybrid app. It's part of a pnpm monorepo at `/apps/readest-app/`. The app runs on web (CloudFlare Workers), desktop (macOS/Windows/Linux via Tauri), and mobile (iOS/Android via Tauri).
 
 ## Common Commands

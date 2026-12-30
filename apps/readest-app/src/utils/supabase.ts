@@ -2,67 +2,124 @@ import { createClient } from '@supabase/supabase-js';
 import { getRuntimeConfig } from '@/services/runtimeConfig';
 import { withAuthRequestTimeout } from './authRequestTimeout';
 
-const supabaseUrl =
-  getRuntimeConfig()?.supabaseUrl ||
-  process.env['SUPABASE_URL'] ||
-  process.env['NEXT_PUBLIC_SUPABASE_URL'] ||
-  atob(process.env['NEXT_PUBLIC_DEFAULT_SUPABASE_URL_BASE64']!);
-const supabaseAnonKey =
-  getRuntimeConfig()?.supabaseAnonKey ||
-  process.env['SUPABASE_ANON_KEY'] ||
-  process.env['NEXT_PUBLIC_SUPABASE_ANON_KEY'] ||
-  atob(process.env['NEXT_PUBLIC_DEFAULT_SUPABASE_KEY_BASE64']!);
+/**
+ * Option A (Fork): Readest Cloud is kept strictly as an opt-in Self-Hosted Server.
+ * Official `readest.com` / `vbsyxfusjjqdxkjqlysc.supabase.co` defaults and the
+ * `auth-cf.readest.com` proxy are permanently removed.
+ */
+export const SELF_HOSTED_SERVER_STORAGE_KEY = 'fork-self-hosted-server';
 
-// supabase-js persists the session under a key derived from the URL's first
-// host label. Readest Cloud keeps the key from its original host so moving the
-// client to another of its hosts doesn't sign everyone out.
-const READEST_CLOUD_HOSTS = [
+export interface SelfHostedServerConfig {
+  enabled: boolean;
+  apiBaseUrl: string;
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+}
+
+const OFFLINE_PLACEHOLDER_URL = 'https://self-hosted.invalid';
+const OFFLINE_PLACEHOLDER_KEY = 'offline-fork-no-server-configured';
+
+const READEST_OFFICIAL_HOSTS = new Set([
   'readest.supabase.co',
   'vbsyxfusjjqdxkjqlysc.supabase.co',
   'auth.readest.com',
-];
+  'auth-cf.readest.com',
+]);
 
-// Some ISPs block *.supabase.co (#6416), so Readest Cloud sends password sign-in
-// and the calls that keep such a session alive through a Worker on readest.com
-// (workers/auth-proxy). OAuth and email links stay on the Supabase host: their
-// callbacks land there, and a proxy can't change that.
-const AUTH_PROXY_URL = 'https://auth-cf.readest.com';
-
-const isProxiedAuthRequest = ({ pathname, searchParams }: URL) =>
-  pathname === '/auth/v1/logout' ||
-  (pathname === '/auth/v1/token' &&
-    ['password', 'refresh_token'].includes(searchParams.get('grant_type') ?? ''));
-
-const authFetch = withAuthRequestTimeout((input, init) => fetch(input, init));
-
-// A network that can't reach the proxy host (a filter that blocks the new
-// domain) goes to the Supabase host instead, as before the proxy existed;
-// otherwise every refresh fails and the reader is signed out (#7538). Only a
-// failed or timed-out connection falls back: an answer from the proxy is final.
-// Each attempt gets its own time limit, so a proxy that never answers still
-// leaves time for the Supabase host.
-const proxyAuthFetch: typeof fetch = async (input, init) => {
-  const url = new URL(input instanceof Request ? input.url : input);
-  if (!isProxiedAuthRequest(url)) return authFetch(input, init);
+const isOfficialReadestHost = (url: string | undefined): boolean => {
+  if (!url) return false;
   try {
-    return await authFetch(`${AUTH_PROXY_URL}${url.pathname}${url.search}`, init);
-  } catch (error) {
-    if (init?.signal?.aborted) throw error;
-    return authFetch(input, init);
+    return READEST_OFFICIAL_HOSTS.has(new URL(url).hostname);
+  } catch {
+    return false;
   }
 };
 
+export const getSelfHostedServerConfig = (): SelfHostedServerConfig | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(SELF_HOSTED_SERVER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SelfHostedServerConfig>;
+    if (!parsed.enabled || !parsed.supabaseUrl || !parsed.supabaseAnonKey) return null;
+    return {
+      enabled: true,
+      apiBaseUrl: (parsed.apiBaseUrl ?? '').replace(/\/+$/, ''),
+      supabaseUrl: parsed.supabaseUrl.replace(/\/+$/, ''),
+      supabaseAnonKey: parsed.supabaseAnonKey,
+    };
+  } catch {
+    return null;
+  }
+};
+
+export const setSelfHostedServerConfig = (config: SelfHostedServerConfig | null): void => {
+  if (typeof window === 'undefined') return;
+  if (!config || !config.enabled) {
+    localStorage.removeItem(SELF_HOSTED_SERVER_STORAGE_KEY);
+    return;
+  }
+  localStorage.setItem(SELF_HOSTED_SERVER_STORAGE_KEY, JSON.stringify(config));
+};
+
+const resolveSupabaseCredentials = (): { url: string; anonKey: string; configured: boolean } => {
+  const userServer = getSelfHostedServerConfig();
+  const runtimeCfg = getRuntimeConfig();
+
+  const candidateUrl =
+    userServer?.supabaseUrl ||
+    runtimeCfg?.supabaseUrl ||
+    process.env['SUPABASE_URL'] ||
+    process.env['NEXT_PUBLIC_SUPABASE_URL'] ||
+    '';
+
+  const candidateKey =
+    userServer?.supabaseAnonKey ||
+    runtimeCfg?.supabaseAnonKey ||
+    process.env['SUPABASE_ANON_KEY'] ||
+    process.env['NEXT_PUBLIC_SUPABASE_ANON_KEY'] ||
+    '';
+
+  if (!candidateUrl || !candidateKey || isOfficialReadestHost(candidateUrl)) {
+    return { url: OFFLINE_PLACEHOLDER_URL, anonKey: OFFLINE_PLACEHOLDER_KEY, configured: false };
+  }
+
+  return { url: candidateUrl, anonKey: candidateKey, configured: true };
+};
+
+export const isSelfHostedServerConfigured = (): boolean => resolveSupabaseCredentials().configured;
+
+const authFetch = withAuthRequestTimeout((input, init) => fetch(input, init));
+
+const offlineBlockedFetch: typeof fetch = async () => {
+  throw new Error('No self-hosted server configured (offline-first fork).');
+};
+
+const initialCreds = resolveSupabaseCredentials();
+
 export const supabase = createClient(
-  supabaseUrl,
-  supabaseAnonKey,
-  READEST_CLOUD_HOSTS.includes(new URL(supabaseUrl).hostname)
-    ? { auth: { storageKey: 'sb-readest-auth-token' }, global: { fetch: proxyAuthFetch } }
-    : { global: { fetch: authFetch } },
+  initialCreds.url,
+  initialCreds.anonKey,
+  initialCreds.configured
+    ? { global: { fetch: authFetch } }
+    : {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+        global: { fetch: offlineBlockedFetch },
+      },
 );
 
 export const createSupabaseClient = (accessToken?: string) => {
-  return createClient(supabaseUrl, supabaseAnonKey, {
+  const creds = resolveSupabaseCredentials();
+  return createClient(creds.url, creds.anonKey, {
+    auth: creds.configured
+      ? undefined
+      : { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: {
+      fetch: creds.configured ? authFetch : offlineBlockedFetch,
       headers: accessToken
         ? {
             Authorization: `Bearer ${accessToken}`,
@@ -73,12 +130,16 @@ export const createSupabaseClient = (accessToken?: string) => {
 };
 
 export const createSupabaseAdminClient = () => {
+  const creds = resolveSupabaseCredentials();
   const supabaseAdminKey = process.env['SUPABASE_ADMIN_KEY'] || '';
-  return createClient(supabaseUrl, supabaseAdminKey, {
+  return createClient(creds.url, supabaseAdminKey || OFFLINE_PLACEHOLDER_KEY, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
       detectSessionInUrl: false,
+    },
+    global: {
+      fetch: creds.configured ? authFetch : offlineBlockedFetch,
     },
   });
 };
