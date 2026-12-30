@@ -11,6 +11,7 @@ import { DOWNLOAD_READEST_URL } from '@/services/constants';
 import { setReadingStatsDialogVisible } from '@/components/stats/ReadingStatsDialog';
 import { setVocabularyDialogVisible } from '@/components/vocabulary/VocabularyDialog';
 import { setBackupDialogVisible } from '@/app/library/components/BackupWindow';
+import { setIntegrationsDialogVisible } from '@/components/settings/IntegrationsDialog';
 import { setCacheManagerDialogVisible } from '@/app/library/components/CacheManagerWindow';
 import { useAuth } from '@/context/AuthContext';
 import { useEnv } from '@/context/EnvContext';
@@ -59,7 +60,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
   const selfHostedConfigured = isSelfHostedServerConfigured();
   const { handleLogout } = useUserActions();
   const { themeMode, setThemeMode } = useThemeStore();
-  const { settings, setSettingsDialogOpen, setRequestedPanel } = useSettingsStore();
+  const { settings, setSettingsDialogOpen } = useSettingsStore();
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(settings.alwaysOnTop);
   const [isOpenLastBooks, setIsOpenLastBooks] = useState(settings.openLastBooks);
   const [isAutoImportBooksOnOpen, setIsAutoImportBooksOnOpen] = useState(
@@ -251,8 +252,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
 
   const openIntegrationsDialog = () => {
     setIsDropdownOpen?.(false);
-    setRequestedPanel('Integrations');
-    setSettingsDialogOpen(true);
+    setIntegrationsDialogVisible(true);
   };
 
   const handleSetSavedBookCoverForLockScreen = async () => {
