@@ -218,6 +218,9 @@ export const EXTS: Record<BookFormat, string> = {
   AZW: 'azw',
   AZW3: 'azw3',
   CBZ: 'cbz',
+  CBR: 'cbr',
+  CB7: 'cb7',
+  CBT: 'cbt',
   FB2: 'fb2',
   FBZ: 'fbz',
   TXT: 'txt',
@@ -243,6 +246,9 @@ export const MIMETYPES: Record<BookFormat, string[]> = {
   AZW: ['application/vnd.amazon.ebook'],
   AZW3: ['application/vnd.amazon.mobi8-ebook', 'application/x-mobi8-ebook'],
   CBZ: ['application/vnd.comicbook+zip', 'application/zip', 'application/x-cbz'],
+  CBR: ['application/vnd.comicbook-rar', 'application/x-cbr', 'application/x-rar-compressed'],
+  CB7: ['application/x-cb7', 'application/x-7z-compressed'],
+  CBT: ['application/x-cbt', 'application/x-tar'],
   FB2: ['application/x-fictionbook+xml', 'text/xml', 'application/xml'],
   FBZ: ['application/x-zip-compressed-fb2', 'application/zip'],
   TXT: ['text/plain'],
@@ -596,8 +602,13 @@ export class DocumentLoader {
     };
 
     // A comic page stored without compression is read in one range, instead of
-    // zip.js's chunks (#8853).
-    const comic = this.isCBZ() || (!this.isFBZ() && isImageArchive(entries));
+    // zip.js's chunks (#8853). Also covers mislabeled .cbr/.cb7/.cbt that are actually ZIP.
+    const comic =
+      this.isCBZ() ||
+      this.isCBR() ||
+      this.isCB7() ||
+      this.isCBT() ||
+      (!this.isFBZ() && isImageArchive(entries));
     const readBlob = async (entry: FileEntry, type = '') => {
       // A browser cannot decode an SVG comic page from an untyped blob.
       if (comic && !type && /\.svg$/i.test(entry.filename)) type = 'image/svg+xml';
@@ -715,8 +726,78 @@ export class DocumentLoader {
 
   private isCBZ(): boolean {
     return (
-      this.file.type === 'application/vnd.comicbook+zip' || this.filename.endsWith(`.${EXTS.CBZ}`)
+      this.file.type === 'application/vnd.comicbook+zip' ||
+      this.file.type === 'application/x-cbz' ||
+      this.filename.toLowerCase().endsWith(`.${EXTS.CBZ}`)
     );
+  }
+
+  private isCBR(): boolean {
+    return (
+      this.file.type === 'application/vnd.comicbook-rar' ||
+      this.file.type === 'application/x-cbr' ||
+      this.filename.toLowerCase().endsWith(`.${EXTS.CBR}`)
+    );
+  }
+
+  private isCB7(): boolean {
+    return (
+      this.file.type === 'application/x-cb7' ||
+      this.filename.toLowerCase().endsWith(`.${EXTS.CB7}`)
+    );
+  }
+
+  private isCBT(): boolean {
+    return (
+      this.file.type === 'application/x-cbt' ||
+      this.file.type === 'application/x-tar' ||
+      this.filename.toLowerCase().endsWith(`.${EXTS.CBT}`)
+    );
+  }
+
+  private isNonZipComicExt(): boolean {
+    return this.isCBR() || this.isCB7() || this.isCBT();
+  }
+
+  private async openComicWithLoader(
+    loader: {
+      entries: { filename: string; directory?: boolean; uncompressedSize?: number }[];
+      loadBlob: (name: string, type?: string) => Promise<string | Blob | null> | null;
+      getSize: (name: string) => number;
+      getComment: () => Promise<string | null>;
+    },
+    zipEntries?: Entry[],
+  ) {
+    const { makeComicBook } = await import('foliate-js/comic-book.js');
+    let book;
+    if (this.widePages) {
+      const { measureWidePages, trackWidePages } = await import('@/utils/spread');
+      const { known, onFound } = this.widePages;
+      const pages = trackWidePages(loader, onFound);
+      book = await makeComicBook(pages.loader, this.file);
+      const measured =
+        known ??
+        (zipEntries || this.nativeFilePath
+          ? await measureWidePages(this.file, zipEntries ?? [], this.nativeFilePath)
+          : []);
+      pages.attach(book.sections, measured);
+    } else {
+      book = await makeComicBook(loader, this.file);
+    }
+    // Don't make extra range requests for streamed books.
+    if (this.nativeFilePath || !('url' in this.file)) {
+      const { comicThumbnail } = await import('@/app/reader/utils/pageThumbnails');
+      const { sections } = book;
+      Object.assign(book, {
+        getPageThumbnail: (index: number, size: number) =>
+          comicThumbnail(
+            loader.loadBlob as (name: string) => Promise<Blob | null> | null,
+            sections[index]?.id,
+            size,
+          ),
+      });
+    }
+    return book;
   }
 
   private isFB2(): boolean {
@@ -801,7 +882,7 @@ export class DocumentLoader {
         // CBZ/FBZ skip this -- they have no OPF and Rust has no parser
         // for them. We probe `isEPUBLike()` (= isZip but not CBZ/FBZ)
         // so the prefetch RPC only fires when it can actually be used.
-        const isEPUBLike = !this.isCBZ() && !this.isFBZ();
+        const isEPUBLike = !this.isCBZ() && !this.isNonZipComicExt() && !this.isFBZ();
         // The central-directory read has no data dependency on the Rust
         // prefetch (which only feeds loadText's textCache/sizes), so start
         // it first and let the two overlap. On Android a multi-MB central
@@ -826,28 +907,7 @@ export class DocumentLoader {
         const bundleText = findBundleText(entries);
 
         if (loader.comic) {
-          const { makeComicBook } = await import('foliate-js/comic-book.js');
-          if (this.widePages) {
-            const { measureWidePages, trackWidePages } = await import('@/utils/spread');
-            const { known, onFound } = this.widePages;
-            const pages = trackWidePages(loader, onFound);
-            book = await makeComicBook(pages.loader, this.file);
-            pages.attach(
-              book.sections,
-              known ?? (await measureWidePages(this.file, entries, this.nativeFilePath)),
-            );
-          } else {
-            book = await makeComicBook(loader, this.file);
-          }
-          // Don't make extra range requests for streamed books.
-          if (this.nativeFilePath || !('url' in this.file)) {
-            const { comicThumbnail } = await import('@/app/reader/utils/pageThumbnails');
-            const { sections } = book;
-            Object.assign(book, {
-              getPageThumbnail: (index: number, size: number) =>
-                comicThumbnail(loader.loadBlob, sections[index]?.id, size),
-            });
-          }
+          book = await this.openComicWithLoader(loader, entries);
           format = 'CBZ';
         } else if (this.isFBZ()) {
           const entry = entries.find((entry) => entry.filename.endsWith(`.${EXTS.FB2}`));
@@ -907,6 +967,45 @@ export class DocumentLoader {
         const { makeFB2 } = await import('foliate-js/fb2.js');
         book = await makeFB2(this.file);
         format = 'FB2';
+      } else {
+        const headerBytes = new Uint8Array(
+          await this.file.slice(0, Math.min(512, this.file.size)).arrayBuffer(),
+        );
+        const {
+          ComicArchiveError,
+          computeComicCacheKey,
+          detectComicContainer,
+          makeNativeComicArchiveLoader,
+          makeTarLoader,
+        } = await import('@/libs/comicArchive');
+        const container = detectComicContainer(headerBytes);
+        if (container === 'tar' || (this.isCBT() && container === 'unknown')) {
+          const loader = await makeTarLoader(this.file);
+          book = await this.openComicWithLoader(loader);
+          format = 'CBT';
+        } else if (
+          container === 'rar4' ||
+          container === 'rar5' ||
+          container === '7z' ||
+          this.isCBR() ||
+          this.isCB7()
+        ) {
+          const { isTauriAppPlatform } = await import('@/services/environment');
+          if (!isTauriAppPlatform()) {
+            throw new ComicArchiveError('UNSUPPORTED_WEB');
+          }
+          if (!this.nativeFilePath) {
+            throw new ComicArchiveError(
+              'IO_ERROR',
+              'Native file path is required to open RAR/7z comic archives.',
+            );
+          }
+          const cacheKey = computeComicCacheKey(this.nativeFilePath, this.file.size);
+          const loader = await makeNativeComicArchiveLoader(this.nativeFilePath, cacheKey);
+          book = await this.openComicWithLoader(loader);
+          format =
+            container === '7z' || (container === 'unknown' && this.isCB7()) ? 'CB7' : 'CBR';
+        }
       }
     } catch (e: unknown) {
       console.error('Failed to open document:', e);

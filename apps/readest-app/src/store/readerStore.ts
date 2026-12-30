@@ -9,6 +9,7 @@ import {
   ViewSettings,
   TimeInfo,
   FIXED_LAYOUT_FORMATS,
+  isComicFormat,
 } from '@/types/book';
 import { Insets } from '@/types/misc';
 import { EnvConfigType } from '@/services/environment';
@@ -16,6 +17,7 @@ import { FoliateView } from '@/types/view';
 import { isAbsEbook } from '@/utils/audiobook';
 import { partialMD5 } from '@/utils/md5';
 import { DocumentLoader, TOCItem } from '@/libs/document';
+import { ComicArchiveError } from '@/libs/comicArchive';
 import {
   isPseStreamFileName,
   openPseStreamBook,
@@ -412,7 +414,7 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
           }
           bookDoc = doc.book;
           docFormat = doc.format;
-          if (doc.format === 'CBZ') config.widePages = getWidePages(bookDoc.sections);
+          if (isComicFormat(doc.format)) config.widePages = getWidePages(bookDoc.sections);
         }
       }
       // KOReader keys a book by its file's partial MD5, but an Audiobookshelf
@@ -593,7 +595,7 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
             isPrimary: false,
             loading: false,
             inited: false,
-            error: 'Failed to load book.',
+            error: error instanceof ComicArchiveError ? error.message : 'Failed to load book.',
             ribbonVisible: false,
             ttsEnabled: false,
             autoScrollEnabled: false,

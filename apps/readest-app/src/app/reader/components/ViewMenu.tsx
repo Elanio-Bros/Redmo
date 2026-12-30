@@ -23,6 +23,7 @@ import {
   MIN_CONTRAST,
   CONTRAST_STEP,
 } from '@/services/constants';
+import { isComicFormat } from '@/types/book';
 import { useEnv } from '@/context/EnvContext';
 import { useThemeStore } from '@/store/themeStore';
 import { useReaderStore } from '@/store/readerStore';
@@ -608,7 +609,7 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
 
       {bookData.isFixedLayout ? (
         <>
-          {(bookData.book?.format === 'CBZ' || bookData.book?.format === 'PDF') &&
+          {(isComicFormat(bookData.book?.format) || bookData.book?.format === 'PDF') &&
             !(isScrolledMode && scrolledDirection === 'horizontal') && (
               <MenuItem
                 label={_('Split Wide Pages')}
@@ -620,7 +621,7 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
                 }}
               />
             )}
-          {bookData.book?.format === 'CBZ' && !isScrolledMode && (
+          {isComicFormat(bookData.book?.format) && !isScrolledMode && (
             <MenuItem
               label={_('Panel View')}
               buttonClass='min-h-11'
@@ -638,7 +639,7 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
             />
           )}
           <MenuItem label={_('Webtoon Mode')} toggled={webtoonMode} onClick={toggleWebtoonMode} />
-          {(bookData.book?.format === 'CBZ' || bookData.book?.format === 'PDF') && (
+          {(isComicFormat(bookData.book?.format) || bookData.book?.format === 'PDF') && (
             <MenuItem
               label={_('Trim White Margins')}
               buttonClass='min-h-11'

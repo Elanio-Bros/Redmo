@@ -5,7 +5,7 @@ import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { BookFileNotFoundError } from '@/services/errors';
 import { useLibraryStore } from '@/store/libraryStore';
-import type { Book } from '@/types/book';
+import { isComicFormat, type Book } from '@/types/book';
 import {
   COMIC_FOLDER_ID_PREFIX,
   folderPages,
@@ -41,7 +41,7 @@ export default function ComicFolder({ onImport }: ComicFolderProps) {
         .library.filter(
           (book) =>
             !book.deletedAt &&
-            book.format === 'CBZ' &&
+            isComicFormat(book.format) &&
             book.metadata?.identifier?.startsWith(COMIC_FOLDER_ID_PREFIX),
         )
     : [];

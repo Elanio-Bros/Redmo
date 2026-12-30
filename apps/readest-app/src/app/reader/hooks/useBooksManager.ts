@@ -10,6 +10,7 @@ import { navigateToReader } from '@/utils/nav';
 import { eventDispatcher } from '@/utils/event';
 import { consumePendingTTSAutoplay } from '@/utils/ttsAutoplay';
 import { useTranslation } from '@/hooks/useTranslation';
+import { ComicArchiveError } from '@/libs/comicArchive';
 
 const useBooksManager = () => {
   const router = useRouter();
@@ -46,7 +47,8 @@ const useBooksManager = () => {
   // know the open failed.
   const handleOpenError = (error: unknown) => {
     console.warn('Failed to open book in reader', error);
-    eventDispatcher.dispatch('toast', { message: _('Unable to open book'), type: 'error' });
+    const message = error instanceof ComicArchiveError ? error.message : _('Unable to open book');
+    eventDispatcher.dispatch('toast', { message, type: 'error' });
   };
 
   // Append a new book and sync with bookKeys and URL

@@ -6,6 +6,7 @@ import {
   BookFormat,
   BookProgress,
   FIXED_LAYOUT_FORMATS,
+  isComicFormat,
   WritingMode,
 } from '@/types/book';
 import { SUPPORTED_LANGS } from '@/services/constants';
@@ -278,7 +279,7 @@ export const parseSeriesPosition = (position?: string | number): number | undefi
 };
 
 export const comicSeries = (book: Book) => {
-  if (book.format !== 'CBZ') return;
+  if (!isComicFormat(book.format)) return;
   const series = book.metadata?.belongsTo?.series;
   return Array.isArray(series) ? series[0] : series;
 };

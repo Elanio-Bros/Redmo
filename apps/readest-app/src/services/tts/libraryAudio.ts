@@ -7,7 +7,7 @@ import { getSectionDocumentType, normalizeMediaType } from '@/services/transform
 import { getTTSTargetLang } from '@/services/translators/utils';
 import { getEnabledCustomTTSServices } from '@/store/customTTSStore';
 import { useSettingsStore } from '@/store/settingsStore';
-import type { Book } from '@/types/book';
+import { isComicFormat, type Book } from '@/types/book';
 import type { AppService } from '@/types/system';
 import type { FoliateView } from '@/types/view';
 import { getCustomizationPurchased, getUserProfilePlan, isTTSCacheAllowed } from '@/utils/access';
@@ -27,7 +27,7 @@ export const isLibraryAudioBook = (book: Book) =>
   !!book.downloadedAt &&
   !isFeedBook(book) &&
   !isAudiobook(book) &&
-  book.format !== 'CBZ';
+  !isComicFormat(book.format);
 
 export const isLibraryAudioAllowed = (token: string | null | undefined) =>
   isTTSCacheAllowed(

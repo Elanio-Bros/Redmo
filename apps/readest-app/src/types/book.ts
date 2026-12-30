@@ -15,6 +15,9 @@ export type BookFormat =
   | 'AZW'
   | 'AZW3'
   | 'CBZ'
+  | 'CBR'
+  | 'CB7'
+  | 'CBT'
   | 'FB2'
   | 'FBZ'
   | 'TXT'
@@ -52,7 +55,12 @@ export interface ParagraphModeConfig {
 
 export type ImageViewerGesture = 'tap' | 'longPress';
 
-export const FIXED_LAYOUT_FORMATS: Set<BookFormat> = new Set(['PDF', 'CBZ']);
+export const COMIC_FORMATS: ReadonlySet<BookFormat> = new Set(['CBZ', 'CBR', 'CB7', 'CBT']);
+
+export const isComicFormat = (format?: string | null): boolean =>
+  Boolean(format && COMIC_FORMATS.has(format as BookFormat));
+
+export const FIXED_LAYOUT_FORMATS: Set<BookFormat> = new Set(['PDF', 'CBZ', 'CBR', 'CB7', 'CBT']);
 
 /**
  * Lookup tables built from a Book[] for O(1) hash and metaHash queries during

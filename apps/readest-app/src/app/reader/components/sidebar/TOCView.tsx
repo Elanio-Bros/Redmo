@@ -13,7 +13,7 @@ import { useOverlayScrollbars } from 'overlayscrollbars-react';
 import 'overlayscrollbars/overlayscrollbars.css';
 
 import { BookDoc, TOCItem } from '@/libs/document';
-import { BookProgress } from '@/types/book';
+import { BookProgress, isComicFormat } from '@/types/book';
 import { useReaderStore } from '@/store/readerStore';
 import { useBookProgress } from '@/store/readerProgressStore';
 import { useBookDataStore } from '@/store/bookDataStore';
@@ -139,7 +139,7 @@ const TOCView: React.FC<{
   // An Audiobookshelf comic keeps ABS as its library format.
   const comic = useBookDataStore((s) => {
     const bookData = s.getBookData(bookKey);
-    return (bookData?.docFormat ?? bookData?.book?.format) === 'CBZ';
+    return isComicFormat(bookData?.docFormat ?? bookData?.book?.format);
   });
   const showThumbnails = !!bookDoc.getPageThumbnail && viewSettings?.showTOCThumbnails !== false;
   const totalPages = bookDoc.sections.length;

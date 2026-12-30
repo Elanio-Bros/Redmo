@@ -8,7 +8,13 @@ import {
   getPageProgressionRTL,
 } from '@/libs/document';
 import { BOOK_IDS_SEPARATOR, MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL } from '@/services/constants';
-import { BookConfig, FIXED_LAYOUT_FORMATS, PageInfo, ViewSettings } from '@/types/book';
+import {
+  BookConfig,
+  FIXED_LAYOUT_FORMATS,
+  isComicFormat,
+  PageInfo,
+  ViewSettings,
+} from '@/types/book';
 import { FoliateView, wrappedFoliateView } from '@/types/view';
 import { Insets } from '@/types/misc';
 import { useEnv } from '@/context/EnvContext';
@@ -736,7 +742,7 @@ const FoliateViewer: React.FC<{
 
       if (bookDoc.rendition?.layout === 'pre-paginated') {
         const format = bookData.book?.format;
-        if (renderer && (format === 'CBZ' || format === 'PDF')) {
+        if (renderer && (isComicFormat(format) || format === 'PDF')) {
           const crop =
             format === 'PDF'
               ? getPDFPage(detail.doc)?.crop
@@ -849,7 +855,7 @@ const FoliateViewer: React.FC<{
             bookKey,
             doubleClickDisabled,
             !!bookData?.isFixedLayout,
-            bookData?.book?.format === 'CBZ',
+            isComicFormat(bookData?.book?.format),
           ),
         );
         detail.doc.addEventListener('wheel', handleWheel.bind(null, bookKey));
@@ -1215,10 +1221,10 @@ const FoliateViewer: React.FC<{
       }
       viewRef.current = view;
       const { format, hash } = bookData?.book ?? {};
-      if (hash && (format === 'CBZ' || format === 'PDF') && viewSettings.splitWidePages) {
+      if (hash && (isComicFormat(format) || format === 'PDF') && viewSettings.splitWidePages) {
         bindSplitPages(view, hash);
       }
-      if (format === 'CBZ' && hash && viewSettings.panelView) {
+      if (isComicFormat(format) && hash && viewSettings.panelView) {
         removePanels = bindComicPanels(view, hash, _, viewSettings.splitWidePages);
       }
       setFoliateView(bookKey, view);

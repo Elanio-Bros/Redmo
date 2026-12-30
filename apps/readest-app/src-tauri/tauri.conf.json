@@ -158,6 +158,33 @@
         "rank": "Alternate"
       },
       {
+        "name": "CBR Archive",
+        "ext": ["cbr"],
+        "contentTypes": ["com.readest.cbr"],
+        "description": "CBR file",
+        "mimeType": "application/vnd.comicbook-rar",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "name": "CB7 Archive",
+        "ext": ["cb7"],
+        "contentTypes": ["com.readest.cb7"],
+        "description": "CB7 file",
+        "mimeType": "application/x-cb7",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "name": "CBT Archive",
+        "ext": ["cbt"],
+        "contentTypes": ["com.readest.cbt"],
+        "description": "CBT file",
+        "mimeType": "application/x-cbt",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
         "name": "PDF Document",
         "ext": ["pdf"],
         "contentTypes": ["com.adobe.pdf"],

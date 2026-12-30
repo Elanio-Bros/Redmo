@@ -21,6 +21,7 @@ const HEAD_STEP: u64 = 16 * 1024;
 const HEAD_LIMIT: u64 = 256 * 1024;
 
 /// `[width, height]` in pixels of each image in the archive, by entry path.
+/// Supports CBZ (ZIP) as well as CBR/CB7/CBT (via libarchive).
 /// Entries that are not images, or not readable, are left out.
 #[tauri::command]
 pub async fn get_comic_page_sizes(
@@ -28,8 +29,21 @@ pub async fn get_comic_page_sizes(
 ) -> Result<HashMap<String, [usize; 2]>, String> {
     // Off the IPC dispatch thread, like the other parsers.
     tauri::async_runtime::spawn_blocking(move || {
-        let file = File::open(&file_path).map_err(|e| format!("open failed: {e}"))?;
-        page_sizes(&file).map_err(|e| format!("zip open failed: {e}"))
+        let mut file = File::open(&file_path).map_err(|e| format!("open failed: {e}"))?;
+        let mut magic = [0u8; 4];
+        let n = file.read(&mut magic).unwrap_or(0);
+        let _ = file.seek(std::io::SeekFrom::Start(0));
+        if n >= 3 && magic[0] == 0x50 && magic[1] == 0x4b && magic[2] == 0x03 {
+            page_sizes(&file).map_err(|e| format!("zip open failed: {e}"))
+        } else {
+            // Try libarchive for CBR (RAR4/RAR5), CB7, CBT; fall back to ZIP
+            // offset scan for self-extracting / prefixed ZIP archives.
+            match crate::comic_archive::measure_archive_page_sizes(&file_path) {
+                Ok(sizes) if !sizes.is_empty() => Ok(sizes),
+                Ok(_) => page_sizes(&file).or(Ok(HashMap::new())),
+                Err(archive_err) => page_sizes(&file).map_err(|_| archive_err),
+            }
+        }
     })
     .await
     .map_err(|e| format!("join error: {e}"))?

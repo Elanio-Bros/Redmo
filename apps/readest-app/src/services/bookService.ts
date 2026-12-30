@@ -9,6 +9,7 @@ import {
   BookNote,
   PairedAudiobook,
   FIXED_LAYOUT_FORMATS,
+  isComicFormat,
   ImportBookOptions,
 } from '@/types/book';
 import {
@@ -51,7 +52,7 @@ import { deserializeConfig, serializeConfig, serializeRawConfig } from '@/utils/
 import { hasUnreadInk, storeInk, withStoredInk } from '@/services/handwriting/inkFile';
 import { mergeInkNotes } from '@/services/handwriting/inkMerge';
 import { configChanged, mergeNotes } from '@/services/sync/file/merge';
-import { ClosableFile, readAndClose, releasePickedFile } from '@/utils/file';
+import { ClosableFile, NativeFile, readAndClose, releasePickedFile } from '@/utils/file';
 import { TxtToEpubConverter } from '@/utils/txt';
 import { svg2png } from '@/utils/svg';
 import { normalizeMetadataIsbn } from '@/utils/isbn';
@@ -612,7 +613,7 @@ function setSeriesFromFile(book: Book, currentFilename?: string) {
   const metadata = book.metadata;
   if (!metadata) return;
   const filename = book.originalFilename ?? currentFilename;
-  if (book.format === 'CBZ' && filename && !metadata.belongsTo?.series) {
+  if (isComicFormat(book.format) && filename && !metadata.belongsTo?.series) {
     const series = parseComicFilename(filename);
     if (series) metadata.belongsTo = { ...metadata.belongsTo, series };
   }
@@ -838,7 +839,25 @@ export async function importBook(
           loadedBook = await openM4bDocument(fileobj);
           format = 'M4B';
         } else {
-          ({ book: loadedBook, format } = await new DocumentLoader(fileobj).open());
+          let nativeFilePath: string | undefined;
+          if (fileobj instanceof NativeFile) {
+            const loc = fileobj.getNativeLocation();
+            if (loc.baseDir === null && loc.path) {
+              nativeFilePath = stripFileScheme(loc.path);
+            }
+          }
+          if (
+            !nativeFilePath &&
+            typeof file === 'string' &&
+            !isValidURL(file) &&
+            !isContentURI(file) &&
+            !/(\.txt|\.docx|\.rtf)$/i.test(filename)
+          ) {
+            nativeFilePath = stripFileScheme(file);
+          }
+          ({ book: loadedBook, format } = await new DocumentLoader(fileobj, {
+            nativeFilePath,
+          }).open());
         }
       }
       if (!loadedBook) {
@@ -1650,10 +1669,11 @@ export async function fetchBookDetails(
   if (!(await fs.exists(fp, 'Books')) && book.uploadedAt) {
     await downloadBookFn(book);
   }
-  const { file } = await loadBookContent(fs, book);
+  const { file, source } = await openBookFileContent(fs, book);
   let bookDoc: BookDoc | undefined;
   try {
-    bookDoc = await openBookDoc(file, book.format);
+    const nativeFilePath = await resolveSourceNativeFilePath(fs, file, source);
+    bookDoc = await openBookDoc(file, book.format, nativeFilePath);
     return bookDoc.metadata;
   } finally {
     try {
@@ -1666,9 +1686,42 @@ export async function fetchBookDetails(
   }
 }
 
+function stripFileScheme(fp: string): string {
+  return fp.startsWith('file://') ? decodeURI(fp.slice('file://'.length)) : fp;
+}
+
+async function resolveSourceNativeFilePath(
+  fs: FileSystem,
+  file: File,
+  source: BookFileContentSource,
+): Promise<string | undefined> {
+  if (file instanceof NativeFile) {
+    const loc = file.getNativeLocation();
+    if (loc.baseDir === null && loc.path) {
+      return stripFileScheme(loc.path);
+    }
+  }
+  if (source.kind === 'managed' || source.kind === 'external') {
+    try {
+      const prefix = await fs.getPrefix(source.base);
+      const joined = prefix
+        ? `${prefix.replace(/[\\/]+$/, '')}/${source.path.replace(/^[\\/]+/, '')}`
+        : source.path;
+      if (joined) return stripFileScheme(joined);
+    } catch {}
+  }
+  return undefined;
+}
+
 /** A book's file read as a document. An M4B has a reader of its own (#9153). */
-async function openBookDoc(file: File, format: BookFormat): Promise<BookDoc> {
-  return format === 'M4B' ? openM4bDocument(file) : (await new DocumentLoader(file).open()).book;
+async function openBookDoc(
+  file: File,
+  format: BookFormat,
+  nativeFilePath?: string,
+): Promise<BookDoc> {
+  return format === 'M4B'
+    ? openM4bDocument(file)
+    : (await new DocumentLoader(file, { nativeFilePath }).open()).book;
 }
 
 /** The cover embedded in a book, with an SVG cover converted to PNG. */
@@ -1688,10 +1741,11 @@ async function getBookDocCover(bookDoc: BookDoc): Promise<Blob | null> {
  * stored at import once the file is edited elsewhere (#8299).
  */
 export async function extractBookCover(fs: FileSystem, book: Book): Promise<Blob | null> {
-  const { file } = await loadBookContent(fs, book);
+  const { file, source } = await openBookFileContent(fs, book);
   let bookDoc: BookDoc | undefined;
   try {
-    bookDoc = await openBookDoc(file, book.format);
+    const nativeFilePath = await resolveSourceNativeFilePath(fs, file, source);
+    bookDoc = await openBookDoc(file, book.format, nativeFilePath);
     return bookDoc ? await getBookDocCover(bookDoc) : null;
   } finally {
     try {
@@ -1712,10 +1766,11 @@ export async function extractBookCover(fs: FileSystem, book: Book): Promise<Blob
  * Returns true if the metadata was successfully refreshed.
  */
 export async function refreshBookMetadata(fs: FileSystem, book: Book): Promise<boolean> {
-  const { file } = await loadBookContent(fs, book);
+  const { file, source } = await openBookFileContent(fs, book);
   let bookDoc: BookDoc | undefined;
   try {
-    bookDoc = await openBookDoc(file, book.format);
+    const nativeFilePath = await resolveSourceNativeFilePath(fs, file, source);
+    bookDoc = await openBookDoc(file, book.format, nativeFilePath);
     if (!bookDoc) return false;
 
     const title = formatTitle(bookDoc.metadata.title);

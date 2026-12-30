@@ -12,7 +12,7 @@ import {
   MdExpandLess,
 } from 'react-icons/md';
 
-import { Book } from '@/types/book';
+import { Book, isComicFormat } from '@/types/book';
 import { BookMetadata } from '@/libs/document';
 import { openExternalUrl } from '@/utils/open';
 import { followHtmlLink } from '@/utils/htmlLinks';
@@ -325,7 +325,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
                     openExternalUrl(getGoodreadsSearchUrl(getBookGoodreadsQuery(book)))
                   }
                 />
-                {onPreview && book.format === 'CBZ' && (hasLocalFile || book.url) && (
+                {onPreview && isComicFormat(book.format) && (hasLocalFile || book.url) && (
                   <MenuItem noIcon transient label={_('Private Preview')} onClick={onPreview} />
                 )}
                 {onRefreshMetadata && (

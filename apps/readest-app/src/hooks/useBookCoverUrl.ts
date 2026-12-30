@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react';
-import type { Book } from '@/types/book';
+import { isComicFormat, type Book } from '@/types/book';
 import { readWebCover } from '@/services/webBookCovers';
 import { observeCoverForThumbnail } from '@/services/coverThumbnailService';
 
@@ -36,7 +36,7 @@ export function useBookCoverUrl(book?: Book | null, target?: RefObject<Element |
   const coverImageUrl = book?.coverImageUrl;
   // A comic's cover is often a full scan, which the shelf shows scaled down. An
   // import, a sync or an edit leaves the whole cover on the book as a blob URL.
-  const thumbnail = !!target && book?.format === 'CBZ';
+  const thumbnail = !!target && isComicFormat(book?.format);
   const key =
     book &&
     !book.deletedAt &&

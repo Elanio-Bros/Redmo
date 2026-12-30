@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 import { Book } from '@/types/book';
+import { ComicArchiveError } from '@/libs/comicArchive';
 import { useEnv } from '@/context/EnvContext';
 import { useAppShellVisible } from '@/context/AppShellContext';
 import { useSettingsStore } from '@/store/settingsStore';
@@ -147,13 +148,14 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
       console.log('Error initializing book', key, error);
       setErrorLoading(true);
       releaseScreen();
+      const message = error instanceof ComicArchiveError ? error.message : _('Unable to open book');
       eventDispatcher.dispatch('toast', {
-        message: _('Unable to open book'),
+        message,
         callback: async () => {
           const service = await envConfig.getAppService();
           await closeReaderWindowOrGoToLibrary(service, router);
         },
-        timeout: 2000,
+        timeout: error instanceof ComicArchiveError ? 4000 : 2000,
         type: 'error',
       });
     });

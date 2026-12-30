@@ -40,6 +40,7 @@ mod browser_fetch;
 #[cfg(all(target_os = "linux", any(feature = "cef", test)))]
 mod cef_local_network;
 mod clip_url;
+mod comic_archive;
 mod comic_parser;
 mod cover_thumbnail;
 mod dir_scanner;
@@ -730,6 +731,10 @@ pub fn run() {
             epub_parser::extract_epub_cover_full,
             epub_parser::parse_epub_full,
             comic_parser::get_comic_page_sizes,
+            comic_archive::comic_archive_list,
+            comic_archive::comic_archive_extract_entry,
+            comic_archive::comic_archive_extract_cover,
+            comic_archive::comic_archive_clear_cache,
             mobi_parser::parse_mobi_metadata,
             mobi_parser::extract_mobi_cover_full,
             pdf_parser::parse_pdf_metadata,

@@ -21,6 +21,9 @@ const INFERENCE_RULES: ReadonlyArray<{ mime: string; href: RegExp; title: RegExp
   { mime: 'application/x-mobipocket-ebook', href: /\.mobi(?:[?#]|$)/i, title: /\bmobi\b/i },
   { mime: 'application/pdf', href: /\.pdf(?:[?#]|$)/i, title: /\bpdf\b/i },
   { mime: 'application/vnd.comicbook+zip', href: /\.cbz(?:[?#]|$)/i, title: /\bcbz\b/i },
+  { mime: 'application/vnd.comicbook-rar', href: /\.cbr(?:[?#]|$)/i, title: /\bcbr\b/i },
+  { mime: 'application/x-cb7', href: /\.cb7(?:[?#]|$)/i, title: /\bcb7\b/i },
+  { mime: 'application/x-cbt', href: /\.cbt(?:[?#]|$)/i, title: /\bcbt\b/i },
   { mime: 'application/x-fictionbook+xml', href: /\.fb2(?:[?#]|$)/i, title: /\bfb2\b/i },
 ];
 
@@ -237,7 +240,13 @@ export const getFormatTier = (link: FormatLink): FormatTier => {
   ) {
     return 2;
   }
-  if (MIMETYPES.PDF.includes(mediaType) || MIMETYPES.CBZ.includes(mediaType)) {
+  if (
+    MIMETYPES.PDF.includes(mediaType) ||
+    MIMETYPES.CBZ.includes(mediaType) ||
+    MIMETYPES.CBR.includes(mediaType) ||
+    MIMETYPES.CB7.includes(mediaType) ||
+    MIMETYPES.CBT.includes(mediaType)
+  ) {
     return 3;
   }
   return 4;

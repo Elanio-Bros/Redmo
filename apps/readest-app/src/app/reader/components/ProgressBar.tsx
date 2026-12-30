@@ -2,6 +2,7 @@ import clsx from 'clsx';
 import React, { useMemo, useState, useSyncExternalStore } from 'react';
 import { Trans } from 'react-i18next';
 import type { Insets } from '@/types/misc';
+import { isComicFormat } from '@/types/book';
 import { useEnv } from '@/context/EnvContext';
 import { useReaderStore } from '@/store/readerStore';
 import { useThemeStore } from '@/store/themeStore';
@@ -179,7 +180,7 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
   // The info sits on a reserved bottom band (paginated, sticky bar, or Solid
   // Footer in scrolled mode, #6793) rather than over the text.
   const bandReserved = footerReservesBand(viewSettings) && !isVertical;
-  const comic = (bookData?.docFormat ?? bookData?.book?.format) === 'CBZ';
+  const comic = isComicFormat(bookData?.docFormat ?? bookData?.book?.format);
   const tickFractions = useMemo(
     () => (stickyBarActive ? getChapterTickFractions(view, bookData?.bookDoc?.toc, comic) : []),
     [stickyBarActive, view, bookData?.bookDoc?.toc, comic],

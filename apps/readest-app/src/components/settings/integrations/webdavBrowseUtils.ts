@@ -113,6 +113,9 @@ export const getEntryIcon = (filename: string): React.ComponentType<{ className?
     case 'fbz':
       return BsFiletypeXml;
     case 'cbz':
+    case 'cbr':
+    case 'cb7':
+    case 'cbt':
       return LuBookImage;
     case 'epub':
     case 'mobi':

@@ -1,5 +1,5 @@
 import { isBookOrbitSyncedBook } from '@/services/bookorbit/librarySync';
-import { Book, BooksGroup, ReadingStatus } from '@/types/book';
+import { Book, BooksGroup, isComicFormat, ReadingStatus } from '@/types/book';
 import {
   CalibreGroupByType,
   LibraryGroupByType,
@@ -677,7 +677,7 @@ const compareBookByKey = (
       const bSeries = b.metadata?.series || '';
       const bySeries = compareText(aSeries, bSeries, uiLanguage);
       if (bySeries !== 0) return bySeries;
-      if (aSeries && (a.format === 'CBZ' || b.format === 'CBZ')) {
+      if (aSeries && (isComicFormat(a.format) || isComicFormat(b.format))) {
         return compareComicChapters(a, b, 0);
       }
       return (a.metadata?.seriesIndex || 0) - (b.metadata?.seriesIndex || 0);
@@ -1139,7 +1139,7 @@ export const createWithinGroupSorter = (
 
   return (a: Book, b: Book): number => {
     if (groupBy === LibraryGroupByType.Series) {
-      if (a.format === 'CBZ' || b.format === 'CBZ')
+      if (isComicFormat(a.format) || isComicFormat(b.format))
         return compareComicChapters(a, b) || fallbackCompare(a, b);
       const aIndex = a.metadata?.seriesIndex;
       const bIndex = b.metadata?.seriesIndex;

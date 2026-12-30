@@ -36,6 +36,9 @@ const EBOOK_FORMAT_MAP: Record<string, BookFormat> = {
   azw3: 'AZW3',
   azw: 'AZW',
   cbz: 'CBZ',
+  cbr: 'CBR',
+  cb7: 'CB7',
+  cbt: 'CBT',
   fb2: 'FB2',
   txt: 'TXT',
 };

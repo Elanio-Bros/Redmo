@@ -382,7 +382,23 @@ pub fn extract_cover_bytes_by_ext(path: &Path, ext: &str) -> Result<Vec<u8>> {
     match ext.to_lowercase().as_str() {
         "epub" => extract_epub_cover_bytes(&file),
         "mobi" | "azw" | "azw3" | "kf8" | "prc" => extract_mobi_cover_bytes(file),
-        "cbz" | "cbr" => extract_cbz_cover_bytes(&file),
+        "cbz" => extract_cbz_cover_bytes(&file),
+        // The lightweight Windows shell thumbnail DLL does not link libarchive;
+        // only ZIP-mislabeled `.cbr` archives can be extracted here. True RAR
+        // `.cbr` files return a clear error rather than failing with a ZIP panic.
+        "cbr" => {
+            let mut magic = [0u8; 4];
+            let mut f = file;
+            let n = f.read(&mut magic).unwrap_or(0);
+            f.seek(SeekFrom::Start(0))?;
+            if n >= 3 && magic[0] == 0x50 && magic[1] == 0x4b && magic[2] == 0x03 {
+                extract_cbz_cover_bytes(&f)
+            } else {
+                Err(anyhow!(
+                    "Non-ZIP CBR thumbnail extraction is not supported in the shell extension"
+                ))
+            }
+        }
         "fb2" => extract_fb2_cover_bytes(file),
         "txt" => extract_txt_cover_bytes(file, 256),
         "pdf" => render_pdf_page(&open_pdf(path)?, 0, 1024, 1024),

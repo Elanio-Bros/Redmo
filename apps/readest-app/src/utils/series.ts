@@ -1,4 +1,4 @@
-import type { Book } from '@/types/book';
+import { isComicFormat, type Book } from '@/types/book';
 import { getBookshelfField } from '@/services/bookshelves/fields';
 import { isAudiobook } from './audiobook';
 import {
@@ -20,7 +20,7 @@ const isNumbered = (book: Book) => seriesLabel(book) !== undefined;
 const seriesNumber = (book: Book) => parseSeriesPosition(seriesLabel(book)) ?? Infinity;
 
 const kindOf = (book: Book) =>
-  book.format === 'CBZ' ? comicReleaseKind(book.originalFilename ?? '') : undefined;
+  isComicFormat(book.format) ? comicReleaseKind(book.originalFilename ?? '') : undefined;
 
 /** The number of the volume a comic is one part of, if known. */
 const volumeAround = (book: Book) =>
@@ -50,12 +50,12 @@ const likeness = (a: Book, b: Book) =>
  * goes on where the other one ends is the same release.
  */
 const otherReleases = (book: Book, books: Book[]): Set<Book> => {
-  const comics = books.filter((other) => other.format === 'CBZ');
-  const texts = books.filter((other) => other.format !== 'CBZ');
+  const comics = books.filter((other) => isComicFormat(other.format));
+  const texts = books.filter((other) => !isComicFormat(other.format));
   const numbers = new Set(texts.filter(isNumbered).map(seriesNumber));
   if (comics.some((comic) => numbers.has(seriesNumber(comic)))) {
-    const same = book.format === 'CBZ' ? comics : texts;
-    const others = book.format === 'CBZ' ? texts : comics;
+    const same = isComicFormat(book.format) ? comics : texts;
+    const others = isComicFormat(book.format) ? texts : comics;
     return new Set([...others, ...otherReleases(book, same)]);
   }
 
@@ -99,7 +99,7 @@ export const releaseOf = (book: Book, library: Book[]): Book[] => {
     other === book ? Infinity : likeness(other, book) + (isFinished(other) ? 10 : 0);
   const candidates = books.filter((other) => !others.has(other));
   // Comics go by volume first. Next to other books, those count as volumes too.
-  const isMixed = candidates.some((other) => other.format !== 'CBZ');
+  const isMixed = candidates.some((other) => !isComicFormat(other.format));
   const place = (other: Book) => volumeAround(other) ?? seriesNumber(other);
   const compare = (a: Book, b: Book) =>
     (isMixed && place(a) - place(b)) || compareComicChapters(a, b);
@@ -165,8 +165,9 @@ export const missingBetween = (book: Book, next: Book): [number, number] | undef
   let number = seriesNumber(book);
   if (kindOf(next) === 'volume') number = volume ?? number;
   // Chapter numbers may start again, or go on, with a new volume.
-  else if (next.format === 'CBZ' && comicSeries(book)?.volume !== comicSeries(next)?.volume) return;
-  else if (next.format !== 'CBZ' && volume !== undefined) return;
+  else if (isComicFormat(next.format) && comicSeries(book)?.volume !== comicSeries(next)?.volume)
+    return;
+  else if (!isComicFormat(next.format) && volume !== undefined) return;
   const first = Math.floor(number) + 1;
   const last = Math.ceil(seriesNumber(next)) - 1;
   return first <= last && Number.isFinite(last) ? [first, last] : undefined;
