@@ -1,8 +1,18 @@
 import { getAIFetch } from '@/services/ai/utils/httpFetch';
 import type { CustomTranslator } from '@/types/translation';
 import { ErrorCodes, TranslationProvider } from '../types';
-import { toDeepLLang } from '../providers/deepl';
 import { CUSTOM_TRANSLATOR_PREFIX } from './constants';
+
+const toDeepLLang = (lang: string): string => {
+  const upper = lang.toUpperCase().replace('_', '-');
+  if (upper === 'AUTO') return 'AUTO';
+  if (upper === 'ZH-CN' || upper === 'ZH-HANS' || upper === 'ZH') return 'ZH-HANS';
+  if (upper === 'ZH-TW' || upper === 'ZH-HANT') return 'ZH-HANT';
+  if (upper === 'PT-BR' || upper === 'PT-PT' || upper === 'EN-US' || upper === 'EN-GB') {
+    return upper;
+  }
+  return upper.split('-')[0]!;
+};
 
 const DEFAULT_RETRY_AFTER_SECONDS = 2;
 const MAX_RETRY_AFTER_SECONDS = 10;

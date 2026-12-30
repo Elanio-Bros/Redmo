@@ -149,24 +149,18 @@ describe('isReadestCloudStorageActive', () => {
 describe('settingsKeyForBackend', () => {
   test('maps each backend kind to its settings slice', () => {
     expect(settingsKeyForBackend('webdav')).toBe('webdav');
-    expect(settingsKeyForBackend('gdrive')).toBe('googleDrive');
     expect(settingsKeyForBackend('s3')).toBe('s3');
-    expect(settingsKeyForBackend('onedrive')).toBe('onedrive');
   });
 });
 
 describe('cloudProviderDisplayName', () => {
   test('names every provider kind', () => {
     expect(cloudProviderDisplayName('webdav')).toBe('WebDAV');
-    expect(cloudProviderDisplayName('gdrive')).toBe('Google Drive');
     expect(cloudProviderDisplayName('s3')).toBe('S3');
-    expect(cloudProviderDisplayName('onedrive')).toBe('OneDrive');
     expect(cloudProviderDisplayName('readest')).toBe('Readest Cloud');
   });
 });
 
-// Moved from src/__tests__/services/sync/file/providerRegistry.test.ts: the
-// function itself moved from providerRegistry.ts into this module.
 describe('getEnabledFileSyncBackends', () => {
   test('lists only switched-on backends in a stable order', () => {
     expect(getEnabledFileSyncBackends(s({}))).toEqual([]);
@@ -175,20 +169,14 @@ describe('getEnabledFileSyncBackends', () => {
     ]);
     expect(
       getEnabledFileSyncBackends(
-        s({ webdav: { enabled: true }, googleDrive: { enabled: true } } as never),
+        s({ webdav: { enabled: true }, s3: { enabled: true } } as never),
       ),
-    ).toEqual(['webdav', 'gdrive']);
+    ).toEqual(['webdav', 's3']);
     expect(
       getEnabledFileSyncBackends(
-        s({ webdav: { enabled: false }, googleDrive: { enabled: true } } as never),
+        s({ webdav: { enabled: false }, s3: { enabled: true } } as never),
       ),
-    ).toEqual(['gdrive']);
-  });
-
-  test("getEnabledFileSyncBackends includes 'onedrive' when enabled", () => {
-    expect(getEnabledFileSyncBackends(s({ onedrive: { enabled: true } } as never))).toContain(
-      'onedrive',
-    );
+    ).toEqual(['s3']);
   });
 });
 
@@ -270,59 +258,7 @@ describe('isReadestCloudStorageActive (follows the flag, not exclusivity)', () =
 
 describe('cloudProvidersDisplayName', () => {
   test('joins provider names for the "synced via" copy', () => {
-    expect(cloudProvidersDisplayName(['readest', 'gdrive'])).toBe('Readest Cloud, Google Drive');
-  });
-});
-
-describe('icloud backend kind', () => {
-  test('getEnabledFileSyncBackends appends icloud last', () => {
-    expect(
-      getEnabledFileSyncBackends(
-        s({ webdav: { enabled: true }, icloud: { enabled: true } } as never),
-      ),
-    ).toEqual(['webdav', 'icloud']);
-  });
-
-  test('settingsKeyForBackend maps icloud to its own slice', () => {
-    expect(settingsKeyForBackend('icloud')).toBe('icloud');
-  });
-
-  test('cloudProviderDisplayName names iCloud', () => {
-    expect(cloudProviderDisplayName('icloud')).toBe('iCloud');
-  });
-
-  test('applySyncBooksAutoEnable flips syncBooks on for an enabled icloud', () => {
-    const settings = s({ icloud: { enabled: true, syncBooks: false } } as never);
-    expect(applySyncBooksAutoEnable(settings)).toBe(true);
-    expect(settings.icloud?.syncBooks).toBe(true);
-  });
-});
-
-describe('dropbox backend kind', () => {
-  test('getEnabledFileSyncBackends appends dropbox after icloud', () => {
-    expect(
-      getEnabledFileSyncBackends(
-        s({
-          webdav: { enabled: true },
-          icloud: { enabled: true },
-          dropbox: { enabled: true },
-        } as never),
-      ),
-    ).toEqual(['webdav', 'icloud', 'dropbox']);
-  });
-
-  test('settingsKeyForBackend maps dropbox to its own slice', () => {
-    expect(settingsKeyForBackend('dropbox')).toBe('dropbox');
-  });
-
-  test('cloudProviderDisplayName names Dropbox', () => {
-    expect(cloudProviderDisplayName('dropbox')).toBe('Dropbox');
-  });
-
-  test('applySyncBooksAutoEnable flips syncBooks on for an enabled dropbox', () => {
-    const settings = s({ dropbox: { enabled: true, syncBooks: false } } as never);
-    expect(applySyncBooksAutoEnable(settings)).toBe(true);
-    expect(settings.dropbox?.syncBooks).toBe(true);
+    expect(cloudProvidersDisplayName(['readest', 's3'])).toBe('Readest Cloud, S3');
   });
 });
 

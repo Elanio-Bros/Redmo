@@ -18,6 +18,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
 import { navigateToLogin } from '@/utils/nav';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import { isReadestCloudStorageActive } from '@/services/sync/cloudSyncProvider';
 import { isFeedBook } from '@/services/rss/feedBookUrl';
 import { isBookOrbitSyncedBook } from '@/services/bookorbit/librarySync';
@@ -140,7 +141,7 @@ const BookItem: React.FC<BookItemProps> = ({
       return;
     }
     if (!user) {
-      navigateToLogin(router);
+      if (isSelfHostedServerConfigured()) navigateToLogin(router);
       return;
     }
     if (!book.uploadedAt) {

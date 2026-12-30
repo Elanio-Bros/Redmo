@@ -9,6 +9,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { readBookshelves } from '@/services/bookshelves/state';
 import { getActiveFileSyncBackends } from '@/services/sync/cloudSyncProvider';
 import { navigateToLogin } from '@/utils/nav';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 
 export function useLibraryRefresh(
   scroller: HTMLDivElement | null,
@@ -31,7 +32,7 @@ export function useLibraryRefresh(
       settings.kosync?.enabled ||
       settings.bookorbit?.enabled;
     if (!user && !hasExternalSources) {
-      navigateToLogin(router);
+      if (isSelfHostedServerConfigured()) navigateToLogin(router);
       return;
     }
     await pullLibrary(fullRefresh, true);

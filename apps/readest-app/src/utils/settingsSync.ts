@@ -46,22 +46,7 @@ const getTabChannel = () => {
  */
 export interface CloudSyncProviderFlags {
   webdav: { enabled: boolean; providerSelectedAt?: number };
-  googleDrive: { enabled: boolean; providerSelectedAt?: number };
-  /** Optional: absent on payloads from pre-S3 windows (treated as unchanged). */
   s3?: { enabled: boolean; providerSelectedAt?: number };
-  /** Optional: absent on payloads from pre-OneDrive windows (treated as unchanged). */
-  onedrive?: { enabled: boolean; providerSelectedAt?: number };
-  /** Optional: absent on payloads from pre-iCloud windows (treated as unchanged). */
-  icloud?: { enabled: boolean; providerSelectedAt?: number };
-  /** Optional: absent on payloads from pre-Dropbox windows (treated as unchanged). */
-  dropbox?: { enabled: boolean; providerSelectedAt?: number };
-  /**
-   * Optional in two senses: absent on payloads from pre-#5062 windows, and
-   * absent when the source window has never had the slice written. `enabled`
-   * is itself optional because `undefined` is meaningful there (it means
-   * "derive from the third-party flags") — coercing it to `false` would
-   * silently switch Readest Cloud off on the receiver.
-   */
   readestCloud?: { enabled?: boolean; disabledAt?: number };
 }
 
@@ -116,36 +101,17 @@ export const mergeSyncedGlobalSettings = (
   payload: Pick<SettingsSyncPayload, 'cloudSyncProviders' | 'forgottenConnection'>,
 ): SystemSettings => {
   let merged = keepLocal(fromDisk, local, WINDOW_LOCAL_FIELDS);
-  merged.readwise = keepLocal(fromDisk.readwise, local.readwise, ['lastSyncedAt']);
-  merged.hardcover = keepLocal(fromDisk.hardcover, local.hardcover, ['lastSyncedAt']);
-  merged.pagebound = keepLocal(fromDisk.pagebound, local.pagebound, ['lastSyncedAt']);
   merged.neodb = keepLocal(fromDisk.neodb, local.neodb, ['lastSyncedAt']);
-  merged.anilist = keepLocal(fromDisk.anilist, local.anilist, ['lastSyncedAt']);
-  merged.notion = keepLocal(fromDisk.notion, local.notion, ['lastSyncedAt']);
   // The provider selection changes only with a provider switch (below).
   const providerFields = ['enabled', 'providerSelectedAt', 'lastSyncedAt'] as const;
   merged.webdav = keepLocal(fromDisk.webdav, local.webdav, providerFields);
-  merged.googleDrive = keepLocal(fromDisk.googleDrive, local.googleDrive, providerFields);
   merged.s3 = keepLocal(fromDisk.s3, local.s3, providerFields);
-  merged.onedrive = keepLocal(fromDisk.onedrive, local.onedrive, providerFields);
-  merged.icloud = keepLocal(fromDisk.icloud, local.icloud, providerFields);
-  merged.dropbox = keepLocal(fromDisk.dropbox, local.dropbox, providerFields);
   merged.readestCloud = local.readestCloud;
   merged.bookshelves = mergeBookshelfStates(local.bookshelves, fromDisk.bookshelves);
   if (payload.cloudSyncProviders) {
     merged.webdav = { ...merged.webdav, ...payload.cloudSyncProviders.webdav };
-    merged.googleDrive = { ...merged.googleDrive, ...payload.cloudSyncProviders.googleDrive };
     if (payload.cloudSyncProviders.s3) {
       merged.s3 = { ...merged.s3, ...payload.cloudSyncProviders.s3 };
-    }
-    if (payload.cloudSyncProviders.onedrive) {
-      merged.onedrive = { ...merged.onedrive, ...payload.cloudSyncProviders.onedrive };
-    }
-    if (payload.cloudSyncProviders.icloud) {
-      merged.icloud = { ...merged.icloud, ...payload.cloudSyncProviders.icloud };
-    }
-    if (payload.cloudSyncProviders.dropbox) {
-      merged.dropbox = { ...merged.dropbox, ...payload.cloudSyncProviders.dropbox };
     }
     if (payload.cloudSyncProviders.readestCloud) {
       merged.readestCloud = {
@@ -187,25 +153,9 @@ export const broadcastGlobalSettings = async (
           enabled: !!settings.webdav?.enabled,
           providerSelectedAt: settings.webdav?.providerSelectedAt,
         },
-        googleDrive: {
-          enabled: !!settings.googleDrive?.enabled,
-          providerSelectedAt: settings.googleDrive?.providerSelectedAt,
-        },
         s3: {
           enabled: !!settings.s3?.enabled,
           providerSelectedAt: settings.s3?.providerSelectedAt,
-        },
-        onedrive: {
-          enabled: !!settings.onedrive?.enabled,
-          providerSelectedAt: settings.onedrive?.providerSelectedAt,
-        },
-        icloud: {
-          enabled: !!settings.icloud?.enabled,
-          providerSelectedAt: settings.icloud?.providerSelectedAt,
-        },
-        dropbox: {
-          enabled: !!settings.dropbox?.enabled,
-          providerSelectedAt: settings.dropbox?.providerSelectedAt,
         },
       };
       if (settings.readestCloud) {

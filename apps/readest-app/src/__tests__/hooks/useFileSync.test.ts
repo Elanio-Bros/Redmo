@@ -57,7 +57,7 @@ const routing = vi.hoisted(() => ({
 
 vi.mock('@/services/sync/cloudSyncProvider', () => ({
   getActiveFileSyncBackends: () => routing.backends,
-  settingsKeyForBackend: (kind: FileSyncBackendKind) => (kind === 'gdrive' ? 'googleDrive' : kind),
+  settingsKeyForBackend: (kind: FileSyncBackendKind) => kind,
 }));
 
 vi.mock('@/hooks/useQuotaStats', () => ({
@@ -187,7 +187,7 @@ const noteB: BookNote = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  routing.backends = ['webdav', 'gdrive'];
+  routing.backends = ['webdav', 's3'];
   settingsState.settings = {
     webdav: { enabled: true, serverUrl: 'https://dav.example', username: 'u', password: 'p' },
     googleDrive: { enabled: true },
@@ -450,7 +450,7 @@ describe('useFileSync review fixes', () => {
   });
 
   test('the expired-session hint fires once per backend across many push cycles while a sibling keeps succeeding', async () => {
-    routing.backends = ['webdav', 'gdrive'];
+    routing.backends = ['webdav', 's3'];
     // Engines are built in `activeKinds` order (webdav, then gdrive), and
     // every push cycle calls pushBookConfig once per engine in that fixed
     // order — so odd calls are webdav (kept healthy) and even calls are
@@ -493,7 +493,7 @@ describe('useFileSync review fixes', () => {
   });
 
   test('a backend with syncNotes false does not contribute its remote notes even when a sibling wants notes', async () => {
-    routing.backends = ['webdav', 'gdrive'];
+    routing.backends = ['webdav', 's3'];
     settingsState.settings = {
       webdav: {
         enabled: true,
@@ -714,7 +714,7 @@ describe('a book opened here for the first time', () => {
   });
 
   test('sends it there too after a backend that worked at once', async () => {
-    routing.backends = ['webdav', 'gdrive'];
+    routing.backends = ['webdav', 's3'];
     readBookConfig.mockRejectedValueOnce(new Error('offline'));
     renderHook(() => useFileSync('h1-view1'));
     await waitFor(() => expect(saveSettingsMock).toHaveBeenCalled());
@@ -735,7 +735,7 @@ describe('a book opened here for the first time', () => {
   });
 
   test('does not send it before the place it has read is merged', async () => {
-    routing.backends = ['webdav', 'gdrive'];
+    routing.backends = ['webdav', 's3'];
     const elsewhere = 'epubcfi(/6/16!/4,/2,/8)';
     const second = Promise.withResolvers<null>();
     readBookConfig
@@ -751,7 +751,7 @@ describe('a book opened here for the first time', () => {
   });
 
   test('sends the place merged while an upload to another backend was running', async () => {
-    routing.backends = ['webdav', 'gdrive'];
+    routing.backends = ['webdav', 's3'];
     const { settings } = settingsState;
     settingsState.settings = { ...settings, webdav: { ...settings.webdav, strategy: 'send' } };
     const elsewhere = 'epubcfi(/6/16!/4,/2,/8)';

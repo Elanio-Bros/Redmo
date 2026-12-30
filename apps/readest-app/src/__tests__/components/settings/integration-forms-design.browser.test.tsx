@@ -58,7 +58,6 @@ vi.mock('@/services/audiobookshelf/client', async (importOriginal) => ({
 }));
 
 const { default: KOSyncForm } = await import('@/components/settings/integrations/KOSyncForm');
-const { default: ReadwiseForm } = await import('@/components/settings/integrations/ReadwiseForm');
 const { default: S3Form } = await import('@/components/settings/integrations/S3Form');
 const { default: WebDAVForm } = await import('@/components/settings/integrations/WebDAVForm');
 const { default: ABSForm } = await import('@/components/settings/integrations/ABSForm');
@@ -112,14 +111,6 @@ const inputViews: [string, number, () => Promise<HTMLElement>][] = [
     async () => {
       setSettings({ kosync: kosyncConnected });
       return render(<KOSyncForm onBack={() => {}} />).container;
-    },
-  ],
-  [
-    'Readwise sign-in',
-    2,
-    async () => {
-      setSettings({});
-      return render(<ReadwiseForm onBack={() => {}} />).container;
     },
   ],
   [
@@ -199,34 +190,6 @@ const rowGeometry = (container: HTMLElement) =>
 const inWidth = (children: ReactNode) => <div style={{ width: 600 }}>{children}</div>;
 
 describe('settings card', () => {
-  test('Readwise: lays its rows out as the standard boxed list', async () => {
-    await page.viewport(1024, 768);
-    setSettings({
-      readwise: {
-        enabled: true,
-        accessToken: 'tok',
-        includeCoverImage: true,
-        baseUrl: 'https://readwise.example.com',
-        lastSyncedAt: 0,
-      },
-    });
-    const form = render(inWidth(<ReadwiseForm onBack={() => {}} />));
-    const reference = render(
-      inWidth(
-        <BoxedList>
-          <SettingsSwitchRow label='Sync Enabled' checked onChange={() => {}} />
-          <SettingsSwitchRow label='Include Book Cover' checked onChange={() => {}} />
-          <SettingsRow label='Custom URL'>
-            <span>https://readwise.example.com</span>
-          </SettingsRow>
-        </BoxedList>,
-      ),
-    );
-    const rows = rowGeometry(form.container);
-    expect(rows).toHaveLength(3);
-    expect(rows).toEqual(rowGeometry(reference.container));
-  });
-
   test('KOSync: lays its rows out as the standard boxed list', async () => {
     await page.viewport(1024, 768);
     setSettings({ kosync: kosyncConnected });

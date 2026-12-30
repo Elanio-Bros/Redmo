@@ -236,7 +236,6 @@ tauri-plugin-single-instance = "2"
 # ours are plain installers. It brings in a vulnerable zip 4 on Windows.
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls"] }
 tauri-plugin-window-state = "2"
-discord-rich-presence = "1.0.0"
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 # Only turns on system proxies for the updater, whose own `system-proxy` feature

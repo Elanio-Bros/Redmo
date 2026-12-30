@@ -7,7 +7,7 @@ import { IoArrowBack } from 'react-icons/io5';
 
 import { useAuth } from '@/context/AuthContext';
 import { useAppShellVisible } from '@/context/AppShellContext';
-import { supabase } from '@/utils/supabase';
+import { isSelfHostedServerConfigured, supabase } from '@/utils/supabase';
 import { useEnv } from '@/context/EnvContext';
 import { useTheme } from '@/hooks/useTheme';
 import { useThemeStore } from '@/store/themeStore';
@@ -322,6 +322,10 @@ export default function AuthPage() {
   };
 
   useEffect(() => {
+    if (!isSelfHostedServerConfigured()) {
+      router.replace('/library');
+      return;
+    }
     if (!isTauriAppPlatform()) return;
     if (isOAuthServerRunning.current) return;
     isOAuthServerRunning.current = true;
@@ -423,7 +427,7 @@ export default function AuthPage() {
     if (appShellVisible) notifyLaunchReady();
   }, [appShellVisible]);
 
-  if (!isMounted) {
+  if (!isMounted || !isSelfHostedServerConfigured()) {
     return null;
   }
 

@@ -16,8 +16,8 @@ const provider = vi.hoisted(() => ({
   downloadStream: vi.fn(),
   uploadStream: vi.fn(),
 }));
-vi.mock('@/services/sync/providers/gdrive/buildGoogleDriveProvider', () => ({
-  buildGoogleDriveProvider: async () => provider,
+vi.mock('@/services/sync/providers/s3/S3Provider', () => ({
+  createS3Provider: () => provider,
 }));
 import {
   createFileSyncProvider,
@@ -31,7 +31,10 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-const build = async (): Promise<FileSyncProvider> => (await createFileSyncProvider('gdrive', {}))!;
+const s3Cfg = {
+  s3: { enabled: true, endpoint: 'https://s3', region: 'auto', bucket: 'b', accessKeyId: 'k', secretAccessKey: 's' },
+} as never;
+const build = async (): Promise<FileSyncProvider> => (await createFileSyncProvider('s3', s3Cfg))!;
 
 describe('file-provider transfer log', () => {
   it('logs direct and automatic file uploads and downloads with provider and file name', async () => {
@@ -42,7 +45,7 @@ describe('file-provider transfer log', () => {
     expect(rows()).toEqual([
       expect.objectContaining({
         kind: 'file',
-        provider: 'gdrive',
+        provider: 's3',
         bookTitle: 'Book.epub',
         type: 'download',
         status: 'completed',
@@ -52,7 +55,7 @@ describe('file-provider transfer log', () => {
       }),
       expect.objectContaining({
         kind: 'file',
-        provider: 'gdrive',
+        provider: 's3',
         bookTitle: 'library.json',
         type: 'upload',
         status: 'completed',
@@ -73,7 +76,7 @@ describe('file-provider transfer log', () => {
     });
     const download = sync.downloadStream!('/Readest/books/hash/Book.epub', '/tmp/book');
     emit({ progress: 5, total: 10, transferSpeed: 2 });
-    expect(rows()[0]).toMatchObject({ status: 'in_progress', progress: 50, provider: 'gdrive' });
+    expect(rows()[0]).toMatchObject({ status: 'in_progress', progress: 50, provider: 's3' });
     finish(true);
     await download;
     emit({ progress: 6, total: 10, transferSpeed: 3 });
@@ -90,7 +93,7 @@ describe('file-provider transfer log', () => {
     expect(rows()[0]).toMatchObject({
       status: 'failed',
       error: 'Connection failed',
-      provider: 'gdrive',
+      provider: 's3',
     });
   });
 
@@ -110,14 +113,14 @@ describe('file-provider transfer log', () => {
     const sync = await build();
     provider.downloadStream.mockResolvedValue(false);
     expect(await sync.downloadStream!('/Readest/books/hash/Book.epub', '/tmp/book')).toBe(false);
-    expect(rows()[0]).toMatchObject({ status: 'failed', provider: 'gdrive' });
+    expect(rows()[0]).toMatchObject({ status: 'failed', provider: 's3' });
   });
 
   it('reuses only a queued primary book row and keeps concurrent direct transfers separate', async () => {
     const store = useTransferStore.getState();
     const id = store.addTransfer('hash', 'Book', 'download');
     store.setTransferStatus(id, 'in_progress');
-    const queued = (await createFileSyncProvider('gdrive', {}, id))!;
+    const queued = (await createFileSyncProvider('s3', s3Cfg, id))!;
     const direct = await build();
     provider.readBinary.mockResolvedValue(new ArrayBuffer(4));
     provider.readText.mockResolvedValue('{}');
@@ -129,7 +132,7 @@ describe('file-provider transfer log', () => {
     expect(rows()).toHaveLength(3);
     expect(useTransferStore.getState().transfers[id]).toMatchObject({
       kind: 'book',
-      provider: 'gdrive',
+      provider: 's3',
       status: 'in_progress',
     });
     expect(
@@ -153,6 +156,6 @@ describe('file-provider transfer log', () => {
   it('records remote deletions', async () => {
     const sync = await build();
     await sync.deleteDir('/Readest/books/hash');
-    expect(rows()[0]).toMatchObject({ type: 'delete', status: 'completed', provider: 'gdrive' });
+    expect(rows()[0]).toMatchObject({ type: 'delete', status: 'completed', provider: 's3' });
   });
 });

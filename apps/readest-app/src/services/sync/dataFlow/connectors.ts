@@ -3,23 +3,13 @@ import type { ABSServer } from '@/types/audiobookshelf';
 import type { OPDSCatalog } from '@/types/opds';
 import type { KOSyncStrategy, SystemSettings } from '@/types/settings';
 import type { UserPlan } from '@/types/quota';
-import { AniListClient } from '@/services/anilist';
 import { getAPIBaseUrl, isTauriAppPlatform } from '@/services/environment';
 import { createAbsClient } from '@/services/audiobookshelf/createClient';
 import { BookOrbitClient } from '@/services/bookorbit/BookOrbitClient';
 import { GrimmoryClient, grimmoryConnection } from '@/services/grimmory/GrimmoryClient';
-import {
-  createHardcoverTokenStore,
-  HardcoverClient,
-  HardcoverSyncMapStore,
-  isHardcoverConnected,
-} from '@/services/hardcover';
 import { isLocalSendEnabled } from '@/services/localsend/devicePrefs';
 import { NeoDBClient } from '@/services/neodb';
-import { NotionClient } from '@/services/notion';
 import { checkCatalogFeed } from '@/services/opds/feedChecker';
-import { PageboundClient, type PageboundSession } from '@/services/pagebound';
-import { ReadwiseClient } from '@/services/readwise';
 import { isInboxDrainEnabled } from '@/services/send/devicePrefs';
 import { checkFileSyncBackend } from '@/services/sync/file/providerRegistry';
 import { canBackendRun } from '@/services/sync/file/runLibrarySync';
@@ -33,8 +23,8 @@ import { KOSyncClient } from '@/services/sync/KOSyncClient';
 import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
 import { SyncClient } from '@/libs/sync';
 import { useLocalSendStore } from '@/store/localsendStore';
-import { useSettingsStore } from '@/store/settingsStore';
 import { fetchWithAuth } from '@/utils/fetch';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import { stubTranslation as _ } from '@/utils/misc';
 import { recordConnectionCheck } from './log';
 import type { ConnectionCheck, ConnectorId, FlowKind } from './types';
@@ -74,27 +64,11 @@ const fromResult = ({ success, message }: { success: boolean; message?: string }
   message,
 });
 
-const fromToken = ({ valid, isNetworkError }: { valid: boolean; isNetworkError?: boolean }) => ({
-  ok: valid,
-  message: valid ? undefined : isNetworkError ? _('Server unreachable') : _('Sign-in expired'),
-});
-
 const passes = (ok: boolean) => ({ ok, message: ok ? undefined : _('Server unreachable') });
 
 const readingConnectors = ({ settings, envConfig }: ConnectorContext): FlowConnector[] => {
   const connectors: FlowConnector[] = [];
-  const {
-    kosync,
-    bookorbit,
-    grimmory,
-    readwise,
-    hardcover,
-    pagebound,
-    neodb,
-    anilist,
-    notion,
-    obsidian,
-  } = settings;
+  const { kosync, bookorbit, grimmory, neodb, obsidian } = settings;
 
   if (kosync?.enabled && kosync.username) {
     connectors.push({
@@ -134,49 +108,6 @@ const readingConnectors = ({ settings, envConfig }: ConnectorContext): FlowConne
       check: async () => fromResult(await new GrimmoryClient(grimmoryAccount).checkConnection()),
     });
   }
-  if (readwise?.enabled && readwise.accessToken) {
-    connectors.push({
-      id: 'readwise',
-      title: _('Readwise'),
-      sources: [],
-      sinks: ['notes'],
-      check: async () => fromToken(await new ReadwiseClient(readwise).validateToken()),
-    });
-  }
-  if (hardcover?.enabled && isHardcoverConnected(hardcover)) {
-    connectors.push({
-      id: 'hardcover',
-      title: _('Hardcover'),
-      sources: ['progress'],
-      sinks: ['progress', 'notes'],
-      check: async () => {
-        const mapStore = new HardcoverSyncMapStore(await envConfig.getAppService());
-        const tokens = createHardcoverTokenStore(envConfig);
-        await new HardcoverClient(hardcover, mapStore, tokens).checkConnection();
-        return { ok: true };
-      },
-    });
-  }
-  if (isTauriAppPlatform() && pagebound?.enabled && pagebound.refreshToken) {
-    connectors.push({
-      id: 'pagebound',
-      title: _('Pagebound'),
-      sources: [],
-      sinks: ['progress'],
-      check: async () => {
-        await new PageboundClient(pagebound, async (session: PageboundSession) => {
-          const store = useSettingsStore.getState();
-          const current = store.settings.pagebound;
-          // Same guard as a push: skip a renewal the user signed out of meanwhile.
-          if (!current?.enabled || current.refreshToken !== pagebound.refreshToken) return;
-          const next = { ...store.settings, pagebound: { ...current, ...session } };
-          store.setSettings(next);
-          await store.saveSettings(envConfig, next);
-        }).checkConnection();
-        return { ok: true };
-      },
-    });
-  }
   if (neodb?.enabled && neodb.accessToken) {
     connectors.push({
       id: 'neodb',
@@ -187,27 +118,6 @@ const readingConnectors = ({ settings, envConfig }: ConnectorContext): FlowConne
         await new NeoDBClient(neodb).getMe();
         return { ok: true };
       },
-    });
-  }
-  if (anilist?.enabled && anilist.accessToken) {
-    connectors.push({
-      id: 'anilist',
-      title: _('AniList'),
-      sources: [],
-      sinks: ['progress'],
-      check: async () => {
-        await new AniListClient(anilist.accessToken).getUsername();
-        return { ok: true };
-      },
-    });
-  }
-  if (notion?.enabled && notion.accessToken && notion.databaseId) {
-    connectors.push({
-      id: 'notion',
-      title: _('Notion'),
-      sources: [],
-      sinks: ['notes'],
-      check: async () => fromToken(await new NotionClient(notion).validateToken()),
     });
   }
   if (obsidian?.enabled && obsidian.folder) {
@@ -246,11 +156,7 @@ const cloudConnectors = ({ settings, signedIn, plan }: ConnectorContext): FlowCo
       },
     });
   }
-  // Only iCloud is left out where it can't run. The others are still set up when
-  // their web token is gone, and their check says so.
-  const backends = getActiveFileSyncBackends(settings, plan).filter(
-    (kind) => kind !== 'icloud' || canBackendRun(kind),
-  );
+  const backends = getActiveFileSyncBackends(settings, plan);
   for (const kind of backends) {
     const slice = settings[settingsKeyForBackend(kind)];
     const kinds: FlowKind[] = [
@@ -297,7 +203,7 @@ const contentConnectors = (ctx: ConnectorContext): FlowConnector[] => {
       check: async () => passes((await Promise.all(catalogs.map(checkCatalogFeed))).every(Boolean)),
     });
   }
-  if (ctx.signedIn && isInboxDrainEnabled()) {
+  if (isSelfHostedServerConfigured() && ctx.signedIn && isInboxDrainEnabled()) {
     connectors.push({
       id: 'send',
       title: _('Send to Readest'),

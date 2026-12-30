@@ -11,6 +11,7 @@ import { writeTextToClipboard } from '@/utils/clipboard';
 import { eventDispatcher } from '@/utils/event';
 import { fetchWithAuth } from '@/utils/fetch';
 import { navigateToLogin } from '@/utils/nav';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import SubPageHeader from '../SubPageHeader';
 import { BoxedList, SettingsRow, Tips } from '../primitives';
 
@@ -140,7 +141,7 @@ const AccountMCPForm: React.FC<MCPFormProps> = ({ onBack }) => {
                   : _('Sign in to use it.')
               }
             >
-              {!user && (
+              {!user && isSelfHostedServerConfigured() && (
                 <button
                   type='button'
                   className='btn btn-contrast btn-sm'

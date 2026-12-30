@@ -4,6 +4,7 @@ import { AppService } from '@/types/system';
 import { BufferedTTSClient } from './BufferedTTSClient';
 import { createBookTTSCacheStore } from './providers/bookCacheStore';
 import { CachingProvider, type TTSCacheStore } from './providers/cache';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import { EdgeSpeechProvider } from './providers/edge';
 import { SpeechProvider } from './providers/types';
 import { TTSController } from './TTSController';
@@ -71,7 +72,7 @@ export class EdgeTTSClient extends BufferedTTSClient {
       this.initialized = true;
       return true;
     }
-    if (!this.controller?.isAuthenticated) {
+    if (!this.controller?.isAuthenticated && isSelfHostedServerConfigured()) {
       this.controller?.dispatchEvent(new CustomEvent('tts-need-auth'));
     }
     this.initialized = false;

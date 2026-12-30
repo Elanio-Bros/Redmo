@@ -7,33 +7,12 @@ vi.mock('@/services/sync/providers/webdav/client', async (importOriginal) => ({
   ...webdavClient,
 }));
 
-vi.mock('@/services/sync/providers/gdrive/buildGoogleDriveProvider', () => ({
-  buildGoogleDriveProvider: vi.fn(),
-}));
-
-vi.mock('@/services/sync/providers/onedrive/buildOneDriveProvider', () => ({
-  buildOneDriveProvider: vi.fn(),
-}));
-
-vi.mock('@/services/sync/providers/icloud/buildICloudProvider', () => ({
-  buildICloudProvider: vi.fn(),
-}));
-
-vi.mock('@/services/sync/providers/dropbox/buildDropboxProvider', () => ({
-  buildDropboxProvider: vi.fn(),
-}));
-
-import { buildGoogleDriveProvider } from '@/services/sync/providers/gdrive/buildGoogleDriveProvider';
-import { buildOneDriveProvider } from '@/services/sync/providers/onedrive/buildOneDriveProvider';
-import { buildICloudProvider } from '@/services/sync/providers/icloud/buildICloudProvider';
-import { buildDropboxProvider } from '@/services/sync/providers/dropbox/buildDropboxProvider';
 import {
   checkFileSyncBackend,
   createFileSyncProvider,
   resetFileSyncProviderCache,
 } from '@/services/sync/file/providerRegistry';
 import type { FileSyncBackendsSettings } from '@/services/sync/file/providerRegistry';
-import type { FileSyncProvider } from '@/services/sync/file/provider';
 import type { S3Settings, WebDAVSettings } from '@/types/settings';
 
 const webdav: WebDAVSettings = {
@@ -112,37 +91,10 @@ describe('createFileSyncProvider', () => {
     expect(await createFileSyncProvider('s3', {})).toBeNull();
   });
 
-  test('delegates gdrive to buildGoogleDriveProvider', async () => {
-    const fake = { rootPath: '/' } as unknown as FileSyncProvider;
-    vi.mocked(buildGoogleDriveProvider).mockResolvedValueOnce(fake);
-    expect((await createFileSyncProvider('gdrive', {}))?.rootPath).toBe(fake.rootPath);
-    expect(buildGoogleDriveProvider).toHaveBeenCalledTimes(1);
-  });
-
-  // The provider is memoised per connection key so its path->id cache stays
-  // warm across surfaces (reader hook, library auto-sync, Sync now): a cold
-  // provider re-resolves /Readest, books/ and library.json by name query on
-  // every engine build, turning each book open/close/sync into a burst of
-  // redundant remote requests.
   test('returns the same instance for an unchanged connection', async () => {
     const first = await createFileSyncProvider('webdav', { webdav });
     const second = await createFileSyncProvider('webdav', { webdav });
     expect(second).toBe(first);
-  });
-
-  test('memoises the gdrive build (keychain probed once)', async () => {
-    const fake = { rootPath: '/' } as unknown as FileSyncProvider;
-    vi.mocked(buildGoogleDriveProvider).mockResolvedValue(fake);
-    await createFileSyncProvider('gdrive', {});
-    await createFileSyncProvider('gdrive', {});
-    expect(buildGoogleDriveProvider).toHaveBeenCalledTimes(1);
-  });
-
-  test('delegates onedrive to buildOneDriveProvider and does not throw', async () => {
-    vi.mocked(buildOneDriveProvider).mockResolvedValueOnce(null);
-    const result = await createFileSyncProvider('onedrive', { onedrive: { enabled: true } });
-    expect(result).toBeNull();
-    expect(buildOneDriveProvider).toHaveBeenCalledTimes(1);
   });
 
   test('rebuilds when the connection settings change', async () => {
@@ -220,31 +172,6 @@ describe('per-backend provider cache', () => {
 
     expect(await createFileSyncProvider('webdav', edited)).not.toBe(webdavFirst);
     expect(await createFileSyncProvider('s3', edited)).toBe(s3First);
-  });
-
-  test('builds the icloud provider through its builder and memoises it', async () => {
-    const fake = { rootPath: '/' } as FileSyncProvider;
-    vi.mocked(buildICloudProvider).mockResolvedValue(fake);
-    const first = await createFileSyncProvider('icloud', {});
-    expect(first?.rootPath).toBe(fake.rootPath);
-    const second = await createFileSyncProvider('icloud', {});
-    expect(second).toBe(first);
-    expect(buildICloudProvider).toHaveBeenCalledTimes(1);
-  });
-
-  test('returns null when the icloud builder reports unavailable', async () => {
-    vi.mocked(buildICloudProvider).mockResolvedValue(null);
-    expect(await createFileSyncProvider('icloud', {})).toBeNull();
-  });
-
-  test('builds the dropbox provider through its builder and memoises it', async () => {
-    const fake = { rootPath: '/' } as FileSyncProvider;
-    vi.mocked(buildDropboxProvider).mockResolvedValue(fake);
-    const first = await createFileSyncProvider('dropbox', {});
-    expect(first?.rootPath).toBe(fake.rootPath);
-    expect(await createFileSyncProvider('dropbox', {})).toBe(first);
-    expect(buildDropboxProvider).toHaveBeenCalledTimes(1);
-    expect(buildGoogleDriveProvider).not.toHaveBeenCalled();
   });
 
   test('reset clears every backend', async () => {

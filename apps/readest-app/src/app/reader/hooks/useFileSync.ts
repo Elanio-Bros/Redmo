@@ -227,20 +227,8 @@ export const useFileSync = (bookKey: string) => {
           case 'webdav':
             next = { ...next, webdav: { ...next.webdav, lastSyncedAt: ts } };
             break;
-          case 'gdrive':
-            next = { ...next, googleDrive: { ...next.googleDrive, lastSyncedAt: ts } };
-            break;
           case 's3':
             next = { ...next, s3: { ...next.s3, lastSyncedAt: ts } };
-            break;
-          case 'onedrive':
-            next = { ...next, onedrive: { ...next.onedrive, lastSyncedAt: ts } };
-            break;
-          case 'icloud':
-            next = { ...next, icloud: { ...next.icloud, lastSyncedAt: ts } };
-            break;
-          case 'dropbox':
-            next = { ...next, dropbox: { ...next.dropbox, lastSyncedAt: ts } };
             break;
         }
       }
@@ -260,19 +248,9 @@ export const useFileSync = (bookKey: string) => {
     return [
       activeKindsKey,
       `webdav:${w?.serverUrl}:${w?.username}:${w?.password}:${w?.rootPath}`,
-      `gdrive:${settings.googleDrive?.enabled}`,
       `s3:${c?.endpoint}:${c?.region}:${c?.bucket}:${c?.accessKeyId}:${c?.secretAccessKey}`,
-      `onedrive:${settings.onedrive?.enabled}`,
-      `dropbox:${settings.dropbox?.enabled}`,
     ].join('|');
-  }, [
-    activeKindsKey,
-    settings.webdav,
-    settings.googleDrive,
-    settings.s3,
-    settings.onedrive,
-    settings.dropbox,
-  ]);
+  }, [activeKindsKey, settings.webdav, settings.s3]);
 
   const [engines, setEngines] = useState<
     Array<{ kind: FileSyncBackendKind; engine: FileSyncEngine }>
@@ -318,8 +296,7 @@ export const useFileSync = (bookKey: string) => {
       eventDispatcher.dispatch('hint', {
         bookKey,
         timeout: 5000,
-        message:
-          kind === 'gdrive' ? _('Google Drive session expired') : _('Cloud sync session expired'),
+        message: _('Cloud sync session expired'),
       });
     },
     [bookKey, _],

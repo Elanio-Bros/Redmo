@@ -7,6 +7,7 @@ import {
   OpenAICompatibleSpeechProvider,
 } from './providers/openaiCompatible';
 import { ReadestVoiceProvider } from './providers/readest';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import { MULTILINGUAL_LANG, type TTSVoice, type TTSVoicesGroup } from './types';
 import { groupProviderVoices as group } from './voiceGroups';
 import { getNativeClient, READEST_TTS_ENGINE } from './voicePreview';
@@ -43,7 +44,9 @@ export const loadVoiceLibrary = async ({
       : null;
   const [edgeVoices, readestVoices, customVoices] = await Promise.all([
     edge.getAllVoices(),
-    readest.getAllVoices().catch(() => [] as TTSVoice[]),
+    isSelfHostedServerConfigured()
+      ? readest.getAllVoices().catch(() => [] as TTSVoice[])
+      : Promise.resolve([] as TTSVoice[]),
     custom.getAllVoices().catch(() => [] as TTSVoice[]),
     web.init(),
     native && !native.initialized ? native.init().catch(() => false) : null,

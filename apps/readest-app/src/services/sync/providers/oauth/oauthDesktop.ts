@@ -23,7 +23,6 @@
  * Adapted from ratatabananana-bit/Readest-google-drive-mod-patcher (AGPL-3.0),
  * used with the author's explicit permission.
  */
-import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -49,9 +48,6 @@ export const DEFAULT_FALLBACK_DELAY_MS = 25_000;
  * pick + password + 2FA, in a session-less window) can take many minutes.
  */
 export const CONNECT_DEADLINE_MS = 15 * 60_000;
-
-/** Native command that opens a URL in a freshly-spawned, isolated browser. */
-const SPAWN_FRESH_BROWSER_COMMAND = 'spawn_fresh_browser';
 
 /**
  * Whether an OS-delivered URL is this client's redirect, matched by scheme only
@@ -122,7 +118,7 @@ const subscribeRedirectsViaTauri = async (onUrl: (url: string) => void): Promise
 /** Production desktop deps, bound to the real Tauri plugins. */
 export const defaultDesktopDeepLinkDeps: DesktopDeepLinkDeps = {
   openDefaultBrowser: (url) => openUrl(url),
-  spawnFreshBrowser: (url) => invoke<void>(SPAWN_FRESH_BROWSER_COMMAND, { url }),
+  spawnFreshBrowser: (url) => openUrl(url),
   subscribeRedirects: subscribeRedirectsViaTauri,
   fallbackDelayMs: DEFAULT_FALLBACK_DELAY_MS,
   connectDeadlineMs: CONNECT_DEADLINE_MS,

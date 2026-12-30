@@ -32,6 +32,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useCloudSyncStatus } from '@/hooks/useCloudSyncStatus';
 import { getStyles } from '@/utils/style';
 import { navigateToLogin } from '@/utils/nav';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import { getScrollGapAttr } from '@/utils/webtoon';
 import { applyPageTurnAttributes } from '@/app/reader/hooks/useCapturedTurn';
 import { eventDispatcher } from '@/utils/event';
@@ -192,26 +193,16 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
     // configured the row must sync, not bounce the user to a login they do not
     // need (#5910).
     if (syncStatus.needsSignIn) {
-      navigateToLogin(router);
+      if (isSelfHostedServerConfigured()) navigateToLogin(router);
       setIsDropdownOpen?.(false);
       return;
     }
-    // One tap, every provider the user selected. Before #5910 this dispatched
-    // `sync-book-progress` alone, which only useProgressSync (Readest Cloud)
-    // and useHardcoverSync listen for — so for a third-party-only user the row
-    // did nothing at all.
     eventDispatcher.dispatch('sync-book-progress', { bookKey });
     eventDispatcher.dispatch('sync-book-notes', { bookKey });
-    eventDispatcher.dispatch('flush-notion-sync', { bookKey });
     eventDispatcher.dispatch('flush-obsidian-sync', { bookKey });
     eventDispatcher.dispatch('push-file-sync', { bookKey });
     eventDispatcher.dispatch('pull-file-sync', { bookKey });
     eventDispatcher.dispatch('flush-kosync', { bookKey });
-    // A tap is a manual sync, so Hardcover pushes even with its Auto Sync off.
-    if (syncStatus.providers.some((p) => p.kind === 'hardcover')) {
-      eventDispatcher.dispatch('hardcover-push-progress', { bookKey, silent: true });
-      eventDispatcher.dispatch('hardcover-push-notes', { bookKey, silent: true });
-    }
     // BookOrbit may be in manual mode (#6029), where nothing is ever pending
     // and the flush above does nothing, so ask it for a real push.
     eventDispatcher.dispatch('push-kosync', { bookKey, provider: 'bookorbit' });
@@ -761,9 +752,12 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
       <MenuItem label={_('Reading Statistics')} Icon={PiChartBar} onClick={openReadingStats} />
       <MenuItem label={_('Vocabulary')} Icon={PiCardsThree} onClick={openVocabulary} />
       <MenuItem label={_('Settings')} Icon={PiGear} onClick={openSettingsDialog} />
-      <hr aria-hidden='true' className='border-base-300 my-1' />
-
-      <MenuItem label={_('Share Book')} Icon={IoShareOutline} onClick={handleShare} />
+      {isSelfHostedServerConfigured() && (
+        <>
+          <hr aria-hidden='true' className='border-base-300 my-1' />
+          <MenuItem label={_('Share Book')} Icon={IoShareOutline} onClick={handleShare} />
+        </>
+      )}
     </Menu>
   );
 };

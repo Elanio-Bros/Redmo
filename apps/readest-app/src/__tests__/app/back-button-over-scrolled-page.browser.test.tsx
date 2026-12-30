@@ -18,17 +18,6 @@ import { page } from 'vitest/browser';
 
 import '@/styles/globals.css';
 
-const h = vi.hoisted(() => ({
-  device: {
-    deviceCode: 'dc',
-    userCode: 'ABCD1234',
-    verificationUri: 'https://hardcover.app/link',
-    verificationUriComplete: 'https://hardcover.app/link?code=ABCD1234',
-    expiresIn: 900,
-    interval: 5,
-  },
-}));
-
 // Browser mode links ES modules strictly, so every named export a transitive
 // import asks for has to exist; the real module pulls in the whole app.
 vi.mock('@/services/environment', () => ({
@@ -137,17 +126,8 @@ vi.mock('@/app/auth/components/AuthPanel', () => ({
   default: () => <div data-testid='form' style={{ height: 1200, width: '100%' }} />,
 }));
 vi.mock('@/hooks/useEnsureSettingsLoaded', () => ({ useEnsureSettingsLoaded: () => true }));
-vi.mock('@/services/hardcover/hardcoverConnection', () => ({
-  stashHardcoverReturnTarget: vi.fn(),
-}));
-vi.mock('@/services/hardcover/hardcoverOAuth', () => ({
-  HardcoverOAuthError: class extends Error {},
-  startDeviceAuth: vi.fn().mockResolvedValue(h.device),
-  pollDeviceToken: () => new Promise(() => {}),
-}));
 
 import AuthPage from '@/app/auth/page';
-import HardcoverConnectPage from '@/app/hardcover/connect/page';
 
 /** Scrolls the page body to its end and names what a tap on Back would hit. */
 const tapBackAfterScrolling = async (container: HTMLElement) => {
@@ -176,13 +156,6 @@ describe('Back over a scrolled page body', () => {
   test('sign-in at the Kindle size (536x724): Back takes the tap', async () => {
     await page.viewport(536, 724);
     const { container } = render(<AuthPage />);
-    expect(await tapBackAfterScrolling(container)).toBe('Go Back');
-  });
-
-  test('Hardcover connect on a phone held sideways (360x420): Back takes the tap', async () => {
-    await page.viewport(360, 420);
-    const { container, findByText } = render(<HardcoverConnectPage />);
-    await findByText('Scan this QR code');
     expect(await tapBackAfterScrolling(container)).toBe('Go Back');
   });
 });

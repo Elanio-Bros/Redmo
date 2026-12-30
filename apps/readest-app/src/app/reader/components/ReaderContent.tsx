@@ -35,7 +35,6 @@ import {
   navigateToLibrary,
   navigateToReader,
 } from '@/utils/nav';
-import { clearDiscordPresence } from '@/utils/discord';
 import { getLockedPanX } from '../utils/lockedPan';
 import { BOOK_IDS_SEPARATOR } from '@/services/constants';
 import { saveBookMetadataEdit } from '@/services/bookMetadataEdit';
@@ -58,10 +57,7 @@ import Notebook from './notebook/Notebook';
 import LocalSendManager from '@/components/localsend/LocalSendManager';
 import BooksGrid from './BooksGrid';
 import AudiobookPairingDialog from './audiobook/AudiobookPairingDialog';
-import HardcoverLinkDialog from './hardcover/HardcoverLinkDialog';
-import PageboundLinkDialog from './pagebound/PageboundLinkDialog';
 import NeoDBLinkDialog from './neodb/NeoDBLinkDialog';
-import AniListLinkDialog from './anilist/AniListLinkDialog';
 import ModalPortal from '@/components/ModalPortal';
 import NotebookTransitionAlert from './notebook/NotebookTransitionAlert';
 import OpeningCover from './OpeningCover';
@@ -108,10 +104,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
   const settingsDialogBookKey = useSettingsStore((s) => s.settingsDialogBookKey);
   const [showDetailsBook, setShowDetailsBook] = useState<Book | null>(null);
   const [audiobookBookKey, setAudiobookBookKey] = useState<string | null>(null);
-  const [hardcoverLinkBookKey, setHardcoverLinkBookKey] = useState<string | null>(null);
-  const [pageboundLinkBookKey, setPageboundLinkBookKey] = useState<string | null>(null);
   const [neodbLinkBookKey, setNeoDBLinkBookKey] = useState<string | null>(null);
-  const [anilistLinkBookKey, setAniListLinkBookKey] = useState<string | null>(null);
   // What the render reads from the book data: which books are loaded, not their configs, which
   // change on every page turn.
   useBookDataStore((s) => s.getBookData(bookKeys?.[0] ?? '')?.book);
@@ -216,33 +209,15 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
       const detail = event.detail as { bookKey?: string } | undefined;
       if (detail?.bookKey) setAudiobookBookKey(detail.bookKey);
     };
-    const handleLinkHardcoverBook = (event: CustomEvent) => {
-      const detail = event.detail as { bookKey?: string } | undefined;
-      if (detail?.bookKey) setHardcoverLinkBookKey(detail.bookKey);
-    };
-    const handleLinkPageboundBook = (event: CustomEvent) => {
-      const detail = event.detail as { bookKey?: string } | undefined;
-      if (detail?.bookKey) setPageboundLinkBookKey(detail.bookKey);
-    };
     const handleLinkNeoDBBook = (event: CustomEvent) => {
       const detail = event.detail as { bookKey?: string } | undefined;
       if (detail?.bookKey) setNeoDBLinkBookKey(detail.bookKey);
     };
-    const handleLinkAniListSeries = (event: CustomEvent) => {
-      const detail = event.detail as { bookKey?: string } | undefined;
-      if (detail?.bookKey) setAniListLinkBookKey(detail.bookKey);
-    };
     eventDispatcher.on('manage-audiobook', handleManageAudiobook);
-    eventDispatcher.on('hardcover-link-book', handleLinkHardcoverBook);
-    eventDispatcher.on('pagebound-link-book', handleLinkPageboundBook);
     eventDispatcher.on('neodb-link-book', handleLinkNeoDBBook);
-    eventDispatcher.on('anilist-link-series', handleLinkAniListSeries);
     return () => {
       eventDispatcher.off('manage-audiobook', handleManageAudiobook);
-      eventDispatcher.off('hardcover-link-book', handleLinkHardcoverBook);
-      eventDispatcher.off('pagebound-link-book', handleLinkPageboundBook);
       eventDispatcher.off('neodb-link-book', handleLinkNeoDBBook);
-      eventDispatcher.off('anilist-link-series', handleLinkAniListSeries);
     };
   }, []);
 
@@ -358,10 +333,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
         await flushPendingLibrarySave();
       });
       await Promise.race([
-        Promise.all([
-          eventDispatcher.dispatch('flush-notion-sync', { bookKey }),
-          eventDispatcher.dispatch('flush-obsidian-sync', { bookKey }),
-        ]),
+        eventDispatcher.dispatch('flush-obsidian-sync', { bookKey }),
         new Promise<void>((resolve) => setTimeout(resolve, NOTION_FLUSH_TIMEOUT_MS)),
       ]);
     }
@@ -371,9 +343,6 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
     console.log('Closing book', bookKey);
 
     const viewState = getViewState(bookKey);
-    if (viewState?.isPrimary && appService?.isDesktopApp) {
-      await clearDiscordPresence(appService);
-    }
 
     // Read before close() tears the pages down: a pan made since the last
     // page turn hasn't reached the config yet. Primary only, like the location.
@@ -654,26 +623,8 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
             onClose={() => setAudiobookBookKey(null)}
           />
         )}
-        {hardcoverLinkBookKey && (
-          <HardcoverLinkDialog
-            bookKey={hardcoverLinkBookKey}
-            onClose={() => setHardcoverLinkBookKey(null)}
-          />
-        )}
-        {pageboundLinkBookKey && (
-          <PageboundLinkDialog
-            bookKey={pageboundLinkBookKey}
-            onClose={() => setPageboundLinkBookKey(null)}
-          />
-        )}
         {neodbLinkBookKey && (
           <NeoDBLinkDialog bookKey={neodbLinkBookKey} onClose={() => setNeoDBLinkBookKey(null)} />
-        )}
-        {anilistLinkBookKey && (
-          <AniListLinkDialog
-            bookKey={anilistLinkBookKey}
-            onClose={() => setAniListLinkBookKey(null)}
-          />
         )}
         <Notebook />
         <LocalSendManager />

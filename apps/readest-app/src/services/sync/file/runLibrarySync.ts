@@ -14,11 +14,6 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useFileSyncStore } from '@/store/fileSyncStore';
 import { useCustomFontStore } from '@/store/customFontStore';
-import { isWebAppPlatform } from '@/services/environment';
-import { hasValidWebDriveToken } from '@/services/sync/providers/gdrive/auth/webTokenStore';
-import { hasValidWebDropboxToken } from '@/services/sync/providers/dropbox/webAuthCodeFlow';
-import { hasValidWebOneDriveToken } from '@/services/sync/providers/onedrive/webAuthCodeFlow';
-import { isICloudSupportedPlatform } from '@/services/sync/providers/icloud/buildICloudProvider';
 import {
   getActiveFileSyncBackends,
   settingsKeyForBackend,
@@ -45,14 +40,7 @@ import { downloadFont, syncFonts } from '@/services/sync/file/fonts';
  * Windows/Android/web device via a settings backup restore, and only the
  * iOS/macOS Tauri apps can reach a ubiquity container.
  */
-export const canBackendRun = (kind: FileSyncBackendKind): boolean => {
-  if (kind === 'gdrive' && isWebAppPlatform() && !hasValidWebDriveToken()) return false;
-  // Web Dropbox and OneDrive keep their tokens in sessionStorage, so a new tab has none.
-  if (kind === 'dropbox' && isWebAppPlatform() && !hasValidWebDropboxToken()) return false;
-  if (kind === 'onedrive' && isWebAppPlatform() && !hasValidWebOneDriveToken()) return false;
-  if (kind === 'icloud' && !isICloudSupportedPlatform()) return false;
-  return true;
-};
+export const canBackendRun = (_kind: FileSyncBackendKind): boolean => true;
 
 /**
  * The enabled backends that can ACTUALLY sync right now — {@link

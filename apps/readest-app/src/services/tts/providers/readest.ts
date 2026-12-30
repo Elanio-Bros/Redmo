@@ -1,6 +1,7 @@
 import type { TTSWordBoundary } from '@/libs/edgeTTS';
 import { getReadestVoiceAPIBaseUrl } from '@/services/environment';
 import { getAccessToken, getSubscriptionPlan, isVoiceTierInPlan } from '@/utils/access';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import { fetchWithAuth } from '@/utils/fetch';
 import { readNDJSON } from '@/utils/ndjson';
 import { estimateSentenceSeconds } from '../ttsDuration';
@@ -203,6 +204,7 @@ export class ReadestVoiceProvider implements SpeechProvider {
 
   // BufferedTTSClient calls getAllVoices before init: both share one request.
   getAllVoices(): Promise<TTSVoice[]> {
+    if (!isSelfHostedServerConfigured()) return Promise.resolve([]);
     this.#voices ??= this.#fetchVoices();
     return this.#voices;
   }
@@ -210,6 +212,7 @@ export class ReadestVoiceProvider implements SpeechProvider {
   // Available to every reader, on any plan: a voice the plan lacks is listed
   // disabled and gated only when it is picked or played.
   async init(): Promise<boolean> {
+    if (!isSelfHostedServerConfigured()) return false;
     // A new session (or day) may have fresh quota.
     this.#quotaExhaustedAt = 0;
     this.#voices = null; // the next listing asks again (plan or catalog may change)
@@ -224,7 +227,7 @@ export class ReadestVoiceProvider implements SpeechProvider {
 
   // Boots a worker when the voice picker opens; once per provider.
   warmup(): void {
-    if (this.#warmupFired) return;
+    if (!isSelfHostedServerConfigured() || this.#warmupFired) return;
     this.#warmupFired = true;
     fetchWithAuth(`${getReadestVoiceAPIBaseUrl()}/tts/readest`, {
       method: 'POST',

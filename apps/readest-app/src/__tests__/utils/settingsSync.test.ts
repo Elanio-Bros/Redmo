@@ -42,7 +42,6 @@ describe('mergeSyncedGlobalSettings: readestCloud', () => {
     const merged = mergeSyncedGlobalSettings(local, local, {
       cloudSyncProviders: {
         webdav: { enabled: true },
-        googleDrive: { enabled: false },
         readestCloud: { enabled: false, disabledAt: 1234 },
       },
     });
@@ -56,7 +55,6 @@ describe('mergeSyncedGlobalSettings: readestCloud', () => {
     const merged = mergeSyncedGlobalSettings(local, local, {
       cloudSyncProviders: {
         webdav: { enabled: true },
-        googleDrive: { enabled: false },
       },
     });
     expect(merged.readestCloud?.enabled).toBe(true);
@@ -69,49 +67,26 @@ describe('mergeSyncedGlobalSettings: readestCloud', () => {
   });
 });
 
-describe('mergeSyncedGlobalSettings: icloud', () => {
-  test('applies broadcast icloud provider flags', () => {
+describe('mergeSyncedGlobalSettings: s3', () => {
+  test('applies broadcast s3 provider flags', () => {
     const merged = mergeSyncedGlobalSettings(local, local, {
       cloudSyncProviders: {
         webdav: { enabled: false },
-        googleDrive: { enabled: false },
-        icloud: { enabled: true, providerSelectedAt: 123 },
+        s3: { enabled: true, providerSelectedAt: 123 },
       },
     });
-    expect(merged.icloud?.enabled).toBe(true);
-    expect(merged.icloud?.providerSelectedAt).toBe(123);
+    expect(merged.s3?.enabled).toBe(true);
+    expect(merged.s3?.providerSelectedAt).toBe(123);
   });
 
-  test('a payload without icloud leaves the local value untouched', () => {
-    const withICloud = { ...local, icloud: { enabled: true } } as SystemSettings;
-    const merged = mergeSyncedGlobalSettings(withICloud, withICloud, {
+  test('a payload without s3 leaves the local value untouched', () => {
+    const withS3 = { ...local, s3: { enabled: true } } as SystemSettings;
+    const merged = mergeSyncedGlobalSettings(withS3, withS3, {
       cloudSyncProviders: {
         webdav: { enabled: false },
-        googleDrive: { enabled: false },
       },
     });
-    expect(merged.icloud?.enabled).toBe(true);
-  });
-});
-
-describe('mergeSyncedGlobalSettings: dropbox', () => {
-  test('applies broadcast dropbox provider flags', () => {
-    const merged = mergeSyncedGlobalSettings(local, local, {
-      cloudSyncProviders: {
-        webdav: { enabled: false },
-        googleDrive: { enabled: false },
-        dropbox: { enabled: true, providerSelectedAt: 123 },
-      },
-    });
-    expect(merged.dropbox?.enabled).toBe(true);
-    expect(merged.dropbox?.providerSelectedAt).toBe(123);
-  });
-
-  test('a routine save keeps the local dropbox flags', () => {
-    const withDropbox = { ...local, dropbox: { enabled: true } } as SystemSettings;
-    const fromDisk = { ...local, dropbox: { enabled: false } } as SystemSettings;
-    const merged = mergeSyncedGlobalSettings(withDropbox, fromDisk, {});
-    expect(merged.dropbox?.enabled).toBe(true);
+    expect(merged.s3?.enabled).toBe(true);
   });
 });
 
@@ -207,14 +182,22 @@ describe('broadcastGlobalSettings: readestCloud in the emitted payload', () => {
     expect(serialized).not.toContain('lastSyncedAt');
   });
 
-  test('carries the dropbox switch to other windows', async () => {
+  test('carries the s3 switch to other windows', async () => {
     const settings = makeFullSettings({
-      dropbox: { enabled: true, providerSelectedAt: 42, lastSyncedAt: 999 },
+      s3: {
+        enabled: true,
+        endpoint: 'https://s3.example.com',
+        bucket: 'b',
+        accessKeyId: 'k',
+        secretAccessKey: 's',
+        providerSelectedAt: 42,
+        lastSyncedAt: 999,
+      },
     });
 
     await broadcastGlobalSettings(settings, { includeCloudSyncProviders: true });
 
-    expect(capturePayload().cloudSyncProviders?.dropbox).toEqual({
+    expect(capturePayload().cloudSyncProviders?.s3).toEqual({
       enabled: true,
       providerSelectedAt: 42,
     });

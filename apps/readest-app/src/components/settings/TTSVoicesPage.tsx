@@ -13,6 +13,7 @@ import type { VoiceLibrary } from '@/services/tts/voiceLibrary';
 import { useOnDeviceVoicesStore } from '@/store/onDeviceVoicesStore';
 import { getPagePreviewText, getSampleText } from '@/services/tts/voicePreviewText';
 import { navigateToLogin, navigateToProfile } from '@/utils/nav';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import VoiceList, { getVoiceLanguageName } from '@/components/tts/VoiceList';
 import { BoxedList, SettingsRow, SettingsSelect } from './primitives';
 import OnDeviceVoicesRow from './OnDeviceVoicesRow';
@@ -115,7 +116,7 @@ const TTSVoicesPage: React.FC<TTSVoicesPageProps> = ({
   const handleUpgrade = () => {
     onLeave(activeSection);
     if (user) navigateToProfile(router);
-    else navigateToLogin(router);
+    else if (isSelfHostedServerConfigured()) navigateToLogin(router);
   };
 
   const handleLangChange = (event: React.ChangeEvent<HTMLSelectElement>) => {

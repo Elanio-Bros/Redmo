@@ -1,4 +1,3 @@
-import type { StripeAvailablePlan } from '@/libs/payment/stripe/client';
 import type { AvailablePlan, PlanInterval, PlanType, QuotaFeature, UserPlan } from '@/types/quota';
 import { FREE_PLAN_DEVICE_LIMIT, WEEKLY_AI_CREDITS } from '@/services/constants';
 import { stubTranslation as _ } from '@/utils/misc';
@@ -157,7 +156,7 @@ export const getPlanAccent = (plan: UserPlan): PlanAccent =>
 
 export function getPlanDetails(
   planCode: UserPlan,
-  availablePlans: (AvailablePlan & StripeAvailablePlan)[],
+  availablePlans: AvailablePlan[],
   interval: PlanInterval = 'month',
 ): PlanDetails {
   const availablePlan = availablePlans.find(
@@ -173,7 +172,7 @@ export function getPlanDetails(
           return {
             id: plan.productId,
             name: plan.productName,
-            feature: plan.metadata?.feature || getProductFeature(plan.productId) || 'generic',
+            feature: getProductFeature(plan.productId) || 'generic',
             price: plan.price,
             currency: plan.currency,
           } as ProductInfo;

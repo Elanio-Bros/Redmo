@@ -1,6 +1,5 @@
 import clsx from 'clsx';
 import React, { useEffect, useState } from 'react';
-import { useAppRouter } from '@/hooks/useAppRouter';
 import { useEnv } from '@/context/EnvContext';
 import { useAuth } from '@/context/AuthContext';
 import { useReaderStore } from '@/store/readerStore';
@@ -22,7 +21,6 @@ import { DEFAULT_PROMPT_ID, isCustomTranslatorName } from '@/services/translator
 import { useCustomTranslatorStore } from '@/store/customTranslatorStore';
 import { getLocale } from '@/utils/misc';
 import { isCustomTranslatorAllowed } from '@/utils/access';
-import { navigateToLogin, navigateToProfile } from '@/utils/nav';
 import { useResetViewSettings } from '@/hooks/useResetSettings';
 import {
   MIN_TRANSLATION_OPACITY,
@@ -49,8 +47,7 @@ import { PiTranslate } from 'react-icons/pi';
 
 const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }) => {
   const _ = useTranslation();
-  const router = useAppRouter();
-  const { token, user } = useAuth();
+  const { token } = useAuth();
   const { envConfig } = useEnv();
   const hasPremium = isCustomTranslatorAllowed(token);
   const { settings, applyUILanguage, activeSettingsItemId, setActiveSettingsItemId } =
@@ -221,12 +218,8 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
     setViewSettings(bookKey, { ...viewSettings });
   };
 
-  // Custom translators are premium: everyone else is routed to the plans page
-  // (or sign-in) instead of the sub-page.
   const handleOpenCustomTranslators = () => {
-    if (hasPremium) setShowCustomTranslators(true);
-    else if (user) navigateToProfile(router);
-    else navigateToLogin(router);
+    setShowCustomTranslators(true);
   };
 
   const translationFontOptions = [
@@ -469,12 +462,13 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
       </BoxedList>
 
       <BoxedList
-        title={_('Dictionaries')}
+        title={_('Local Dictionaries')}
         data-setting-id='settings.language.dictionaries'
         cardClassName='overflow-hidden'
       >
         <NavigationRow
-          title={_('Manage Dictionaries')}
+          title={_('Local Dictionaries')}
+          status={_('StarDict, MDict, DICT, Slob, Babylon, Yomitan & Web')}
           onClick={() => setShowCustomDictionaries(true)}
           className='h-14'
         />
@@ -547,7 +541,6 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
         </SettingsRow>
         <NavigationRow
           title={_('Custom Translators')}
-          badge={hasPremium ? undefined : _('Premium')}
           onClick={handleOpenCustomTranslators}
           data-setting-id='settings.language.customTranslators'
         />

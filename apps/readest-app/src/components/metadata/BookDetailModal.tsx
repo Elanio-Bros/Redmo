@@ -16,6 +16,7 @@ import { useMetadataEdit } from './useMetadataEdit';
 import { DeleteAction } from '@/types/system';
 import { eventDispatcher } from '@/utils/event';
 import { navigateToLogin } from '@/utils/nav';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import { isAbsOfflineCapable } from '@/utils/audiobook';
 import { isWebAppPlatform } from '@/services/environment';
 import {
@@ -365,7 +366,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
       isReadestCloudStorageActive(settings) &&
       getActiveFileSyncBackends(settings).length === 0
     ) {
-      navigateToLogin(router);
+      if (isSelfHostedServerConfigured()) navigateToLogin(router);
       return;
     }
     if (handleBookUpload) {
@@ -373,10 +374,8 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
     }
   };
 
-  // Sharing uploads the book to the Readest backend and mints a public link, so
-  // it needs a signed-in user and a resolvable on-disk file. `fileSize` is only
-  // non-null when getBookFileSize could actually open the local file.
-  const shareEnabled = !!user && fileSize !== null;
+  // Sharing uploads the book to the self-hosted backend and mints a public link.
+  const shareEnabled = isSelfHostedServerConfigured() && !!user && fileSize !== null;
 
   const currentDeleteConfig = activeDeleteAction ? deleteConfigs[activeDeleteAction] : null;
 
@@ -426,7 +425,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
           onPreview={onPreview ? () => onPreview(displayBook) : undefined}
           onDownload={handleBookDownload ? handleRedownload : undefined}
           onUpload={handleBookUpload ? handleReupload : undefined}
-          onShare={handleShare}
+          onShare={isSelfHostedServerConfigured() ? handleShare : undefined}
           onExport={handleBookExport}
           onDownloadOffline={
             handleBookOfflineDownload && isAbsOfflineCapable(book)

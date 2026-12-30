@@ -37,13 +37,13 @@ describe('isCloudSyncInPlan', () => {
   });
 });
 
-describe('isCloudSyncAllowed (premium paywall)', () => {
-  test('third-party cloud sync requires a paid plan', () => {
-    expect(CLOUD_SYNC_REQUIRES_PREMIUM).toBe(true);
-    expect(isCloudSyncAllowed('free', false)).toBe(false);
+describe('isCloudSyncAllowed (offline-first fork)', () => {
+  test('third-party cloud sync is unlocked for every plan', () => {
+    expect(CLOUD_SYNC_REQUIRES_PREMIUM).toBe(false);
+    expect(isCloudSyncAllowed('free', false)).toBe(true);
     expect(isCloudSyncAllowed('plus', false)).toBe(true);
     expect(isCloudSyncAllowed('pro', false)).toBe(true);
-    expect(isCloudSyncAllowed('purchase', false)).toBe(false);
+    expect(isCloudSyncAllowed('purchase', false)).toBe(true);
   });
 });
 
@@ -56,53 +56,47 @@ describe('withCloudProviderEnabled', () => {
       password: 'p',
       rootPath: '/',
     },
-    googleDrive: { enabled: false, accountLabel: 'a@b.com' },
-    s3: { enabled: false },
-    onedrive: { enabled: false },
+    s3: { enabled: false, endpoint: 'https://s3', bucket: 'b' },
   } as unknown as SystemSettings;
 
   test('enabling one provider leaves the others alone', () => {
-    const next = withCloudProviderEnabled(both, 'gdrive', true);
-    expect(next.googleDrive.enabled).toBe(true);
+    const next = withCloudProviderEnabled(both, 's3', true);
+    expect(next.s3.enabled).toBe(true);
     expect(next.webdav.enabled).toBe(true);
   });
 
   test('activation stamps syncBooks and providerSelectedAt on the off-to-on edge only', () => {
-    const next = withCloudProviderEnabled(both, 'gdrive', true);
-    expect(next.googleDrive.syncBooks).toBe(true);
-    expect(next.googleDrive.providerSelectedAt).toBeTruthy();
+    const next = withCloudProviderEnabled(both, 's3', true);
+    expect(next.s3.syncBooks).toBe(true);
+    expect(next.s3.providerSelectedAt).toBeTruthy();
 
     // An explicit opt-out survives a redundant re-activation.
     const optedOut = {
       ...next,
-      googleDrive: { ...next.googleDrive, syncBooks: false },
+      s3: { ...next.s3, syncBooks: false },
     } as SystemSettings;
-    const again = withCloudProviderEnabled(optedOut, 'gdrive', true);
-    expect(again.googleDrive.syncBooks).toBe(false);
+    const again = withCloudProviderEnabled(optedOut, 's3', true);
+    expect(again.s3.syncBooks).toBe(false);
   });
 
   test('reconnecting a provider selected here before keeps its syncBooks opt-out', () => {
-    // #6010: Disconnect only writes `enabled: false`, so `providerSelectedAt`
-    // and the sub-toggles survive it. The reconnect's off -> on edge must not
-    // resurrect the "mirror my library here" default over a deliberate opt-out
-    // — buildWebDAVConnectSettings preserves syncBooks precisely so that a
-    // reconnect is not a reset.
     const reconnecting = {
       ...both,
-      googleDrive: {
+      s3: {
         enabled: false,
-        accountLabel: 'a@b.com',
+        endpoint: 'https://s3',
+        bucket: 'b',
         syncBooks: false,
         providerSelectedAt: 1_700_000_000_000,
       },
     } as unknown as SystemSettings;
 
-    const next = withCloudProviderEnabled(reconnecting, 'gdrive', true);
+    const next = withCloudProviderEnabled(reconnecting, 's3', true);
 
-    expect(next.googleDrive.enabled).toBe(true);
-    expect(next.googleDrive.syncBooks).toBe(false);
+    expect(next.s3.enabled).toBe(true);
+    expect(next.s3.syncBooks).toBe(false);
     // The stamp still tracks the most recent selection on this device.
-    expect(next.googleDrive.providerSelectedAt).toBeGreaterThan(1_700_000_000_000);
+    expect(next.s3.providerSelectedAt).toBeGreaterThan(1_700_000_000_000);
   });
 
   test('disabling a provider keeps its config so reconnecting is one click', () => {
@@ -157,9 +151,9 @@ describe('persistCloudProviderEnabled', () => {
       settings: { version: 1, webdav: { enabled: false } } as unknown as SystemSettings,
     });
 
-    const next = await persistCloudProviderEnabled(envConfig, 'gdrive', true);
+    const next = await persistCloudProviderEnabled(envConfig, 's3', true);
 
-    expect(useSettingsStore.getState().settings.googleDrive.enabled).toBe(true);
+    expect(useSettingsStore.getState().settings.s3.enabled).toBe(true);
     expect(saveSettings).toHaveBeenCalledWith(next);
     expect(mockBroadcastGlobalSettings).toHaveBeenCalledWith(next, {
       includeCloudSyncProviders: true,

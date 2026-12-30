@@ -47,36 +47,12 @@ vi.mock('@/services/sync/file/engine', () => ({
   }),
 }));
 
-// Defaults keep `canBackendRun('gdrive')` true (non-web), so the existing pass
-// tests still run gdrive; the getReadyFileSyncBackends block toggles them.
 vi.mock('@/services/environment', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/environment')>()),
   isWebAppPlatform: vi.fn(() => false),
 }));
-vi.mock('@/services/sync/providers/gdrive/auth/webTokenStore', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/services/sync/providers/gdrive/auth/webTokenStore')>()),
-  hasValidWebDriveToken: vi.fn(() => false),
-}));
-vi.mock('@/services/sync/providers/dropbox/webAuthCodeFlow', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/services/sync/providers/dropbox/webAuthCodeFlow')>()),
-  hasValidWebDropboxToken: vi.fn(() => false),
-}));
-vi.mock('@/services/sync/providers/onedrive/webAuthCodeFlow', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/services/sync/providers/onedrive/webAuthCodeFlow')>()),
-  hasValidWebOneDriveToken: vi.fn(() => false),
-}));
-// jsdom is neither an iOS nor a macOS Tauri app, so the real gate would say
-// false anyway; the mock makes the platform dependency explicit and togglable.
-vi.mock('@/services/sync/providers/icloud/buildICloudProvider', () => ({
-  isICloudSupportedPlatform: vi.fn(() => false),
-  buildICloudProvider: vi.fn(async () => null),
-}));
 
 import { readFlowState } from '@/services/sync/dataFlow/log';
-import { isWebAppPlatform } from '@/services/environment';
-import { hasValidWebDriveToken } from '@/services/sync/providers/gdrive/auth/webTokenStore';
-import { hasValidWebDropboxToken } from '@/services/sync/providers/dropbox/webAuthCodeFlow';
-import { hasValidWebOneDriveToken } from '@/services/sync/providers/onedrive/webAuthCodeFlow';
 import {
   canBackendRun,
   getReadyFileSyncBackends,
@@ -218,7 +194,7 @@ describe('runFileLibrarySyncPass', () => {
     expect(syncLibrary).toHaveBeenCalledTimes(2);
     expect(result?.booksSynced).toBe(3);
     expect(useFileSyncStore.getState().lastErrorByKind.webdav).toBe('token expired');
-    expect(useFileSyncStore.getState().lastErrorByKind.gdrive).toBeNull();
+    expect(useFileSyncStore.getState().lastErrorByKind.s3).toBeNull();
   });
 
   test('syncs custom fonts on every backend after its library pass (#7793)', async () => {
@@ -409,57 +385,17 @@ describe('getReadyFileSyncBackends', () => {
       password: 'p',
       rootPath: '/',
     },
-    googleDrive: { enabled: true },
+    s3: { enabled: true },
   } as unknown as SystemSettings;
 
   beforeEach(() => {
-    vi.mocked(isWebAppPlatform).mockReturnValue(true);
-    vi.mocked(hasValidWebDriveToken).mockReturnValue(true);
-    setCachedUserPlan('pro');
-  });
-
-  test('includes gdrive when the web token is valid', () => {
-    expect(getReadyFileSyncBackends(settings)).toEqual(['webdav', 'gdrive']);
-  });
-
-  test('drops gdrive when the web token is gone (canBackendRun false)', () => {
-    vi.mocked(hasValidWebDriveToken).mockReturnValue(false);
-    expect(canBackendRun('gdrive')).toBe(false);
-    expect(canBackendRun('webdav')).toBe(true);
-    expect(getReadyFileSyncBackends(settings)).toEqual(['webdav']);
-  });
-
-  test('drops web Dropbox while its sessionStorage token is gone, like Drive', () => {
-    const withDropbox = { ...settings, dropbox: { enabled: true } } as SystemSettings;
-    vi.mocked(hasValidWebDropboxToken).mockReturnValue(false);
-    expect(canBackendRun('dropbox')).toBe(false);
-    expect(getReadyFileSyncBackends(withDropbox)).toEqual(['webdav', 'gdrive']);
-    vi.mocked(hasValidWebDropboxToken).mockReturnValue(true);
-    expect(getReadyFileSyncBackends(withDropbox)).toEqual(['webdav', 'gdrive', 'dropbox']);
-  });
-
-  test('drops web OneDrive while its sessionStorage token is gone, like Drive', () => {
-    const withOneDrive = { ...settings, onedrive: { enabled: true } } as SystemSettings;
-    vi.mocked(hasValidWebOneDriveToken).mockReturnValue(false);
-    expect(canBackendRun('onedrive')).toBe(false);
-    expect(getReadyFileSyncBackends(withOneDrive)).toEqual(['webdav', 'gdrive']);
-    vi.mocked(hasValidWebOneDriveToken).mockReturnValue(true);
-    expect(getReadyFileSyncBackends(withOneDrive)).toEqual(['webdav', 'gdrive', 'onedrive']);
-  });
-
-  test('native (non-web) keeps gdrive regardless of the web token', () => {
-    vi.mocked(isWebAppPlatform).mockReturnValue(false);
-    vi.mocked(hasValidWebDriveToken).mockReturnValue(false);
-    expect(getReadyFileSyncBackends(settings)).toEqual(['webdav', 'gdrive']);
-  });
-
-  test('excludes everything when the plan gate pauses third-party sync', () => {
     setCachedUserPlan('free');
-    expect(getReadyFileSyncBackends(settings)).toEqual([]);
   });
 
-  test('rules icloud out off Apple platforms (canBackendRun false)', () => {
-    expect(canBackendRun('icloud')).toBe(false);
+  test('includes webdav and s3 when enabled', () => {
+    expect(canBackendRun('webdav')).toBe(true);
+    expect(canBackendRun('s3')).toBe(true);
+    expect(getReadyFileSyncBackends(settings)).toEqual(['webdav', 's3']);
   });
 });
 

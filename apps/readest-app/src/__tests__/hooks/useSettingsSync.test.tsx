@@ -162,7 +162,7 @@ describe('useSettingsSync (#8532)', () => {
     expect(useSettingsStore.getState().settings.webdav.enabled).toBe(false);
 
     await receive({
-      cloudSyncProviders: { webdav: { enabled: true }, googleDrive: { enabled: false } },
+      cloudSyncProviders: { webdav: { enabled: true }, s3: { enabled: false } },
     });
     await waitFor(() => expect(useSettingsStore.getState().settings.webdav.enabled).toBe(true));
   });
@@ -176,7 +176,7 @@ describe('useSettingsSync (#8532)', () => {
       onBroadcast!({
         payload: {
           sourceLabel: 'main',
-          cloudSyncProviders: { webdav: { enabled: true }, googleDrive: { enabled: false } },
+          cloudSyncProviders: { webdav: { enabled: true }, s3: { enabled: false } },
         },
       });
       for (let i = 0; i < 5; i++) onBroadcast!({ payload: { sourceLabel: 'main' } });
@@ -259,23 +259,32 @@ describe('useSettingsSync (#8532)', () => {
   });
 
   test("drops this window's cached providers when another window switches one", async () => {
+    const s3Cfg = {
+      s3: {
+        enabled: true,
+        endpoint: 'https://s3',
+        region: 'auto',
+        bucket: 'b',
+        accessKeyId: 'k',
+        secretAccessKey: 's',
+      },
+    } as never;
     // Disconnect and Connect in another window clear only that window's cache.
-    const before = await createFileSyncProvider('dropbox', {});
-    expect(await createFileSyncProvider('dropbox', {})).toBe(before);
+    const before = await createFileSyncProvider('s3', s3Cfg);
+    expect(await createFileSyncProvider('s3', s3Cfg)).toBe(before);
     renderHook(() => useSettingsSync());
 
     await receive();
     await waitFor(() => expect(useSettingsStore.getState().settings.libraryColumns).toBe(5));
-    expect(await createFileSyncProvider('dropbox', {})).toBe(before);
+    expect(await createFileSyncProvider('s3', s3Cfg)).toBe(before);
 
     await receive({
       cloudSyncProviders: {
         webdav: { enabled: true },
-        googleDrive: { enabled: false },
-        dropbox: { enabled: true },
+        s3: { enabled: true },
       },
     });
-    await waitFor(async () => expect(await createFileSyncProvider('dropbox', {})).not.toBe(before));
+    await waitFor(async () => expect(await createFileSyncProvider('s3', s3Cfg)).not.toBe(before));
   });
 
   test('ignores a broadcast before this window has loaded its settings', async () => {

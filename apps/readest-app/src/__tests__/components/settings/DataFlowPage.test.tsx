@@ -32,7 +32,7 @@ const kosync = (over: Partial<FlowConnector> = {}): FlowConnector => ({
 });
 
 const readwise = (over: Partial<FlowConnector> = {}): FlowConnector => ({
-  id: 'readwise',
+  id: 'obsidian',
   title: 'Readwise',
   sources: [],
   sinks: ['notes'],
@@ -99,8 +99,8 @@ describe('DataFlowPage diagram', () => {
   it('says which integrations need attention in words', async () => {
     h.connectors = [kosync(), readwise()];
     recordConnectionCheck('kosync', { ok: true });
-    recordConnectionCheck('readwise', { ok: true });
-    recordFlow({ connector: 'readwise', direction: 'push', kind: 'notes', error: 'Bad token' });
+    recordConnectionCheck('obsidian', { ok: true });
+    recordFlow({ connector: 'obsidian', direction: 'push', kind: 'notes', error: 'Bad token' });
     await renderPage();
 
     expect(screen.getByText('Working: 1')).toBeTruthy();
@@ -166,7 +166,7 @@ describe('DataFlowPage connection checks', () => {
     h.connectors = [first, second];
     await renderPage();
 
-    await waitFor(() => expect(readFlowState().checks.readwise?.ok).toBe(true));
+    await waitFor(() => expect(readFlowState().checks.obsidian?.ok).toBe(true));
     expect(first.check).toHaveBeenCalledTimes(1);
     expect(second.check).toHaveBeenCalledTimes(1);
   });
@@ -200,16 +200,16 @@ describe('DataFlowPage integration details', () => {
   };
 
   it('shows the connection and the sync history apart', async () => {
-    recordConnectionCheck('readwise', { ok: true });
+    recordConnectionCheck('obsidian', { ok: true });
     recordFlow({
-      connector: 'readwise',
+      connector: 'obsidian',
       direction: 'push',
       kind: 'notes',
       count: 3,
       bookTitle: 'Dune',
     });
     recordFlow({
-      connector: 'readwise',
+      connector: 'obsidian',
       direction: 'push',
       kind: 'notes',
       bookTitle: 'Emma',
@@ -240,6 +240,6 @@ describe('DataFlowPage integration details', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Settings' }));
 
-    expect(onOpenSettings).toHaveBeenCalledWith('readwise');
+    expect(onOpenSettings).toHaveBeenCalledWith('obsidian');
   });
 });

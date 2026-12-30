@@ -1,6 +1,7 @@
 import type { SystemSettings } from '@/types/settings';
 import type { UserPlan } from '@/types/quota';
 import { isCloudSyncAllowed } from '@/utils/access';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import type { FileSyncBackendKind } from '@/services/sync/file/providerRegistry';
 
 /**
@@ -19,10 +20,7 @@ import type { FileSyncBackendKind } from '@/services/sync/file/providerRegistry'
 export type CloudSyncProviderKind = 'readest' | FileSyncBackendKind;
 
 /** Settings slice key for a third-party backend kind. */
-export const settingsKeyForBackend = (
-  kind: FileSyncBackendKind,
-): 'webdav' | 'googleDrive' | 's3' | 'onedrive' | 'icloud' | 'dropbox' =>
-  kind === 'gdrive' ? 'googleDrive' : kind;
+export const settingsKeyForBackend = (kind: FileSyncBackendKind): 'webdav' | 's3' => kind;
 
 /** Providers whose saved connection the Integrations page can Forget (#7799). */
 export type ForgettableConnection = 'webdav' | 's3';
@@ -55,19 +53,7 @@ export const withConnectionForgotten = (
 
 /** Human-readable provider name (product names — deliberately untranslated). */
 export const cloudProviderDisplayName = (kind: CloudSyncProviderKind): string =>
-  kind === 'gdrive'
-    ? 'Google Drive'
-    : kind === 'webdav'
-      ? 'WebDAV'
-      : kind === 's3'
-        ? 'S3'
-        : kind === 'onedrive'
-          ? 'OneDrive'
-          : kind === 'icloud'
-            ? 'iCloud'
-            : kind === 'dropbox'
-              ? 'Dropbox'
-              : 'Readest Cloud';
+  kind === 'webdav' ? 'WebDAV' : kind === 's3' ? 'S3' : 'Readest Cloud';
 
 /**
  * The third-party backends the user has switched on, in a STABLE order that
@@ -78,11 +64,7 @@ export const getEnabledFileSyncBackends = (
 ): FileSyncBackendKind[] => {
   const enabled: FileSyncBackendKind[] = [];
   if (settings?.webdav?.enabled) enabled.push('webdav');
-  if (settings?.googleDrive?.enabled) enabled.push('gdrive');
   if (settings?.s3?.enabled) enabled.push('s3');
-  if (settings?.onedrive?.enabled) enabled.push('onedrive');
-  if (settings?.icloud?.enabled) enabled.push('icloud');
-  if (settings?.dropbox?.enabled) enabled.push('dropbox');
   return enabled;
 };
 
@@ -101,7 +83,8 @@ export const hasAnyThirdPartyEnabled = (settings: SystemSettings | null | undefi
  * wins.
  */
 export const isReadestCloudEnabled = (settings: SystemSettings | null | undefined): boolean =>
-  settings?.readestCloud?.enabled ?? !hasAnyThirdPartyEnabled(settings);
+  isSelfHostedServerConfigured() &&
+  (settings?.readestCloud?.enabled ?? !hasAnyThirdPartyEnabled(settings));
 
 /** Every provider syncing the library on this device, Readest Cloud first. */
 export const getCloudSyncProviders = (
@@ -204,33 +187,9 @@ export const applySyncBooksAutoEnable = (settings: SystemSettings): boolean => {
           changed = true;
         }
         break;
-      case 'gdrive':
-        if (settings.googleDrive && !settings.googleDrive.syncBooks) {
-          settings.googleDrive = { ...settings.googleDrive, syncBooks: true };
-          changed = true;
-        }
-        break;
       case 's3':
         if (settings.s3 && !settings.s3.syncBooks) {
           settings.s3 = { ...settings.s3, syncBooks: true };
-          changed = true;
-        }
-        break;
-      case 'onedrive':
-        if (settings.onedrive && !settings.onedrive.syncBooks) {
-          settings.onedrive = { ...settings.onedrive, syncBooks: true };
-          changed = true;
-        }
-        break;
-      case 'icloud':
-        if (settings.icloud && !settings.icloud.syncBooks) {
-          settings.icloud = { ...settings.icloud, syncBooks: true };
-          changed = true;
-        }
-        break;
-      case 'dropbox':
-        if (settings.dropbox && !settings.dropbox.syncBooks) {
-          settings.dropbox = { ...settings.dropbox, syncBooks: true };
           changed = true;
         }
         break;

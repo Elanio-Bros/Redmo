@@ -45,18 +45,12 @@ import { useRendererInputListeners } from '../../hooks/useRendererInputListeners
 import { useBookOrbitNotesSync } from '../../hooks/useBookOrbitNotesSync';
 import { useGrimmoryNotesSync } from '../../hooks/useGrimmoryNotesSync';
 import { useNotesSync } from '../../hooks/useNotesSync';
-import { useReadwiseSync } from '../../hooks/useReadwiseSync';
-import { useHardcoverSync } from '../../hooks/useHardcoverSync';
-import { usePageboundSync } from '../../hooks/usePageboundSync';
 import { useNeoDBSync } from '../../hooks/useNeoDBSync';
-import { useAniListSync } from '../../hooks/useAniListSync';
-import { useNotionSync } from '../../hooks/useNotionSync';
 import { useObsidianSync } from '../../hooks/useObsidianSync';
 import { useTextSelector } from '../../hooks/useTextSelector';
 import { useXRayAutoUpdate } from '../../hooks/useXRayAutoUpdate';
 import { useXRayNames } from '../../hooks/useXRayNames';
 import { useSaveBooknoteNoteText } from '../../hooks/useSaveBooknoteNoteText';
-import KOSyncConflictResolver from '../KOSyncResolver';
 import { getPdfCfiRange } from '@/utils/pdfText';
 import { placeToolbar, Point, Position, Rect, TextSelection } from '@/utils/sel';
 import {
@@ -193,10 +187,7 @@ const PositionFollowers: React.FC<{
   useXRayNames(bookKey, getView(bookKey), progress?.location, contentEpoch);
   useBookOrbitNotesSync(bookKey);
   useGrimmoryNotesSync(bookKey);
-  const { pullPrompt, resolvePull } = useHardcoverSync(bookKey);
-  usePageboundSync(bookKey);
   useNeoDBSync(bookKey);
-  useAniListSync(bookKey);
 
   useEffect(() => {
     if (!progress) return;
@@ -232,14 +223,7 @@ const PositionFollowers: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [progress, annotationIndex, contentEpoch]);
 
-  return pullPrompt ? (
-    <KOSyncConflictResolver
-      details={pullPrompt}
-      onResolveWithLocal={() => resolvePull(false)}
-      onResolveWithRemote={() => resolvePull(true)}
-      onClose={() => resolvePull(false)}
-    />
-  ) : null;
+  return null;
 };
 
 // Below `sm` (or short landscape) the note editor and the dictionary are bottom
@@ -278,8 +262,6 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const saveBooknoteNoteText = useSaveBooknoteNoteText(bookKey);
 
   useNotesSync(bookKey);
-  useReadwiseSync(bookKey);
-  useNotionSync(bookKey);
   useObsidianSync(bookKey);
 
   useEffect(() => {

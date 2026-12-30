@@ -15,6 +15,7 @@ import { transformBookFromDB } from '@/utils/transform';
 import { DBBook, DBBookConfig, DBBookNote } from '@/types/records';
 import { Book, BookConfig, BookDataRecord, BookNote } from '@/types/book';
 import { navigateToLogin } from '@/utils/nav';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import { useReadestSyncStore } from '@/store/readestSyncStore';
 
 const transformsFromDB = {
@@ -214,6 +215,7 @@ export function useSync(bookKey?: string) {
     bookId?: string,
     metaHash?: string,
   ) => {
+    if (!isSelfHostedServerConfigured()) return 0;
     setSyncing(true);
     setSyncError(null);
     if (bookKey) begin(bookKey);
@@ -287,7 +289,11 @@ export function useSync(bookKey?: string) {
       if (err instanceof Error) {
         // Read live store settings, not the stale hook closure (see below).
         const latest = useSettingsStore.getState().settings;
-        if (err.message.includes('Not authenticated') && latest.keepLogin) {
+        if (
+          err.message.includes('Not authenticated') &&
+          latest.keepLogin &&
+          isSelfHostedServerConfigured()
+        ) {
           latest.keepLogin = false;
           setSettings(latest);
           navigateToLogin(router);
@@ -309,6 +315,7 @@ export function useSync(bookKey?: string) {
   };
 
   const pushChanges = async (payload: SyncData): Promise<boolean> => {
+    if (!isSelfHostedServerConfigured()) return false;
     setSyncing(true);
     setSyncError(null);
     if (bookKey) begin(bookKey);

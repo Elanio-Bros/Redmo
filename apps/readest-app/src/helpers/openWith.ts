@@ -1,5 +1,4 @@
 import { isWebAppPlatform, hasCli } from '@/services/environment';
-import { isAniListOAuthRedirectUrl } from '@/services/anilist/anilistOAuth';
 import { isGrimmoryOidcRedirectUrl } from '@/services/grimmory/grimmoryOidc';
 import { AppService } from '@/types/system';
 import { getCurrent } from '@tauri-apps/plugin-deep-link';
@@ -131,8 +130,5 @@ export const parseOpenWithFiles = async (appService: AppService | null) => {
     files = await parseIntentOpenWithFiles(appService);
   }
   // Closed while the reader was signing in, the app is started by the answer.
-  return (
-    files &&
-    files.filter((file) => !isAniListOAuthRedirectUrl(file) && !isGrimmoryOidcRedirectUrl(file))
-  );
+  return files && files.filter((file) => !isGrimmoryOidcRedirectUrl(file));
 };

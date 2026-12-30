@@ -36,22 +36,24 @@ export class GoogleBooksProvider extends BaseMetadataProvider {
   private baseUrl = 'https://www.googleapis.com/books/v1';
   private apiKeys: string[];
 
-  constructor(apiKeys: string) {
+  constructor(apiKeys?: string) {
     super();
-
-    if (!apiKeys) {
-      throw new Error('Google Books API keys are required');
-    }
-
-    this.apiKeys = apiKeys.split(',').map((key) => key.trim());
+    this.apiKeys = apiKeys
+      ? apiKeys
+          .split(',')
+          .map((key) => key.trim())
+          .filter(Boolean)
+      : [];
   }
 
   protected override getProviderConfidenceBonus(): number {
     return 10;
   }
 
-  private get apiKey(): string {
-    return this.apiKeys[Math.floor(Math.random() * this.apiKeys.length)]!;
+  private get apiKeyParam(): string {
+    if (this.apiKeys.length === 0) return '';
+    const key = this.apiKeys[Math.floor(Math.random() * this.apiKeys.length)]!;
+    return `&key=${key}`;
   }
 
   protected async searchByISBN(isbn: string): Promise<Metadata[]> {
@@ -61,7 +63,7 @@ export class GoogleBooksProvider extends BaseMetadataProvider {
 
     try {
       const response = await fetchWithTimeout(
-        `${this.baseUrl}/volumes?q=isbn:${isbn}&key=${this.apiKey}`,
+        `${this.baseUrl}/volumes?q=isbn:${isbn}${this.apiKeyParam}`,
       );
 
       if (!response.ok) {
@@ -108,7 +110,7 @@ export class GoogleBooksProvider extends BaseMetadataProvider {
       }
 
       const response = await fetchWithTimeout(
-        `${this.baseUrl}/volumes?q=${encodeURIComponent(query)}&key=${this.apiKey}`,
+        `${this.baseUrl}/volumes?q=${encodeURIComponent(query)}${this.apiKeyParam}`,
       );
 
       if (!response.ok) {

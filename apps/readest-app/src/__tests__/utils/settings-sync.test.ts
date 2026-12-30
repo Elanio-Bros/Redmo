@@ -19,6 +19,7 @@ import {
   DEFAULT_KOSYNC_SETTINGS,
   DEFAULT_ONEDRIVE_SETTINGS,
   DEFAULT_READWISE_SETTINGS,
+  DEFAULT_S3_SETTINGS,
   DEFAULT_SYSTEM_SETTINGS,
   DEFAULT_WEBDAV_SETTINGS,
 } from '@/services/constants';
@@ -61,8 +62,7 @@ describe('mergeSyncedGlobalSettings cloud sync provider flags', () => {
     const merged = mergeSyncedGlobalSettings(local, local, {
       cloudSyncProviders: {
         webdav: { enabled: true, providerSelectedAt: 999 },
-        googleDrive: { enabled: false },
-        onedrive: { enabled: true, providerSelectedAt: 888 },
+        s3: { enabled: true, providerSelectedAt: 888 },
       },
     });
     expect(merged.webdav.enabled).toBe(true);
@@ -70,11 +70,8 @@ describe('mergeSyncedGlobalSettings cloud sync provider flags', () => {
     expect(merged.webdav.password).toBe('secret');
     expect(merged.webdav.deviceId).toBe('d1');
     expect(merged.webdav.lastSyncedAt).toBe(42);
-    expect(merged.googleDrive.enabled).toBe(false);
-    expect(merged.googleDrive.accountLabel).toBe('a@b');
-    expect(merged.onedrive.enabled).toBe(true);
-    expect(merged.onedrive.providerSelectedAt).toBe(888);
-    expect(merged.onedrive.accountLabel).toBe('c@d');
+    expect(merged.s3.enabled).toBe(true);
+    expect(merged.s3.providerSelectedAt).toBe(888);
   });
 
   test('a routine save keeps the provider selection and adopts the connection', () => {
@@ -93,19 +90,17 @@ describe('mergeSyncedGlobalSettings cloud sync provider flags', () => {
     expect(merged.onedrive.accountLabel).toBe('c@d');
   });
 
-  test('an absent onedrive flag in the payload leaves the local selection untouched', () => {
+  test('an absent s3 flag in the payload leaves the local selection untouched', () => {
     const local = makeLocal({
       webdav: { ...DEFAULT_WEBDAV_SETTINGS, enabled: false },
-      onedrive: { ...DEFAULT_ONEDRIVE_SETTINGS, enabled: true, accountLabel: 'c@d' },
+      s3: { ...DEFAULT_S3_SETTINGS, enabled: true },
     });
     const merged = mergeSyncedGlobalSettings(local, local, {
       cloudSyncProviders: {
         webdav: { enabled: true },
-        googleDrive: { enabled: false },
       },
     });
-    expect(merged.onedrive.enabled).toBe(true);
-    expect(merged.onedrive.accountLabel).toBe('c@d');
+    expect(merged.s3.enabled).toBe(true);
   });
 });
 

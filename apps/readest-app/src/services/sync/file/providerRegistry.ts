@@ -16,22 +16,14 @@ import { buildBasePath, SYNC_LIBRARY_FILE } from './layout';
 import type { S3Settings, WebDAVSettings } from '@/types/settings';
 import { createWebDAVProvider } from '@/services/sync/providers/webdav/WebDAVProvider';
 import { checkConnection as checkWebDAVConnection } from '@/services/sync/providers/webdav/client';
-import { buildGoogleDriveProvider } from '@/services/sync/providers/gdrive/buildGoogleDriveProvider';
-import { buildOneDriveProvider } from '@/services/sync/providers/onedrive/buildOneDriveProvider';
-import { buildICloudProvider } from '@/services/sync/providers/icloud/buildICloudProvider';
-import { buildDropboxProvider } from '@/services/sync/providers/dropbox/buildDropboxProvider';
 import { createS3Provider } from '@/services/sync/providers/s3/S3Provider';
 
-export type FileSyncBackendKind = 'webdav' | 'gdrive' | 's3' | 'onedrive' | 'icloud' | 'dropbox';
+export type FileSyncBackendKind = 'webdav' | 's3';
 
 /** Minimal settings the registry reads to pick + build backends. */
 export interface FileSyncBackendsSettings {
   webdav?: WebDAVSettings;
-  googleDrive?: { enabled?: boolean };
   s3?: S3Settings;
-  onedrive?: { enabled?: boolean };
-  icloud?: { enabled?: boolean };
-  dropbox?: { enabled?: boolean };
 }
 
 /**
@@ -64,14 +56,8 @@ const providerCacheKey = (
     const w = settings.webdav;
     return `webdav:${w?.enabled}:${w?.serverUrl}:${w?.username}:${w?.password}:${w?.rootPath}`;
   }
-  if (kind === 's3') {
-    const c = settings.s3;
-    return `s3:${c?.enabled}:${c?.endpoint}:${c?.region}:${c?.bucket}:${c?.accessKeyId}:${c?.secretAccessKey}`;
-  }
-  if (kind === 'onedrive') return 'onedrive';
-  if (kind === 'icloud') return 'icloud';
-  if (kind === 'dropbox') return 'dropbox';
-  return 'gdrive';
+  const c = settings.s3;
+  return `s3:${c?.enabled}:${c?.endpoint}:${c?.region}:${c?.bucket}:${c?.accessKeyId}:${c?.secretAccessKey}`;
 };
 
 export const resetFileSyncProviderCache = (): void => {
@@ -128,17 +114,9 @@ const getFileSyncProvider = async (
       ? settings.webdav
         ? createWebDAVProvider(settings.webdav)
         : null
-      : kind === 's3'
-        ? settings.s3
-          ? createS3Provider(settings.s3)
-          : null
-        : kind === 'onedrive'
-          ? await buildOneDriveProvider()
-          : kind === 'icloud'
-            ? await buildICloudProvider()
-            : kind === 'dropbox'
-              ? await buildDropboxProvider()
-              : await buildGoogleDriveProvider();
+      : settings.s3
+        ? createS3Provider(settings.s3)
+        : null;
   if (!provider) return null;
   const entry = { key, provider, logged: withTransferLog(provider, kind) };
   providerCache.set(kind, entry);

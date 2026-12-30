@@ -32,7 +32,6 @@ import {
   ensureCustomTranslatorsLoaded,
   useCustomTranslatorStore,
 } from '@/store/customTranslatorStore';
-import { isSelfHosted } from '@/utils/access';
 import { eventDispatcher } from '@/utils/event';
 import { evictProvider, isSystemDictionaryEnabled } from '@/services/dictionaries/registry';
 import {
@@ -495,9 +494,7 @@ const CustomDictionaries: React.FC<CustomDictionariesProps> = ({ onBack }) => {
           disabled: !aiAvailable,
           reason: aiAvailable
             ? undefined
-            : isSelfHosted()
-              ? _('Add an OpenAI-compatible service in AI Services to use it.')
-              : _('Sign in to use it.'),
+            : _('Add an OpenAI-compatible service in AI Services to use it.'),
         });
         continue;
       }
@@ -807,7 +804,7 @@ const CustomDictionaries: React.FC<CustomDictionariesProps> = ({ onBack }) => {
     <div className='w-full'>
       <SubPageHeader
         parentLabel={_('Language')}
-        currentLabel={_('Dictionaries')}
+        currentLabel={_('Local Dictionaries')}
         onBack={onBack}
         rightSlot={
           hasDeletable ? (

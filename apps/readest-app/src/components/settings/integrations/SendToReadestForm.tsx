@@ -14,6 +14,7 @@ import {
   isEmailInPlan,
 } from '@/utils/access';
 import { navigateToLogin, navigateToProfile } from '@/utils/nav';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import { eventDispatcher } from '@/utils/event';
 import type { UserPlan } from '@/types/quota';
 import type { DBSendAllowedSender, DBSendInboxItem } from '@/types/sendRecords';
@@ -210,13 +211,15 @@ const SendToReadestForm: React.FC<SendToReadestFormProps> = ({ onBack }) => {
           <p className='text-base-content/70 max-w-xs text-sm leading-relaxed'>
             {_('Sign in to send books and articles to your library.')}
           </p>
-          <button
-            type='button'
-            className='btn btn-contrast btn-sm'
-            onClick={() => navigateToLogin(router)}
-          >
-            {_('Sign in')}
-          </button>
+          {isSelfHostedServerConfigured() && (
+            <button
+              type='button'
+              className='btn btn-contrast btn-sm'
+              onClick={() => navigateToLogin(router)}
+            >
+              {_('Sign in')}
+            </button>
+          )}
         </div>
       ) : loading ? (
         <div className='space-y-6' aria-busy='true'>

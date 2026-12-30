@@ -28,6 +28,7 @@ import {
   navigateToReader,
   showReaderWindow,
 } from '@/utils/nav';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import {
   bookshelfStreamKeys,
   canRemoveFromDeviceOnly,
@@ -1068,7 +1069,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     handleSetSelectMode(false);
     if (canDownloadAudio) setAudioBooks(audioSelection);
     else if (user) navigateToProfile(router);
-    else navigateToLogin(router);
+    else if (isSelfHostedServerConfigured()) navigateToLogin(router);
   };
 
   const statusBook =

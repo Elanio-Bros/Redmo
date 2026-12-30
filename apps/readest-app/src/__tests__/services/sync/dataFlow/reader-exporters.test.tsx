@@ -80,29 +80,8 @@ vi.mock('@/services/obsidian/vaultSync', () => ({
   syncBookToVault: h.obsidianSync,
   toVaultHighlights: () => [],
 }));
-vi.mock('@/services/hardcover', () => {
-  class HardcoverUnmatchedError extends Error {}
-  class HardcoverAuthError extends Error {}
-  return {
-    HardcoverClient: class {
-      syncBookNotes = h.hardcoverNotes;
-      pushProgress = h.hardcoverProgress;
-    },
-    HardcoverSyncMapStore: class {},
-    HardcoverAuthError,
-    HardcoverUnmatchedError,
-    isHardcoverConnected: () => true,
-    createHardcoverTokenStore: () => ({}),
-  };
-});
 
-import { HardcoverUnmatchedError } from '@/services/hardcover';
-import { PageboundBookError } from '@/services/pagebound';
-import { useHardcoverSync } from '@/app/reader/hooks/useHardcoverSync';
-import { useNotionSync } from '@/app/reader/hooks/useNotionSync';
 import { useObsidianSync } from '@/app/reader/hooks/useObsidianSync';
-import { usePageboundSync } from '@/app/reader/hooks/usePageboundSync';
-import { useReadwiseSync } from '@/app/reader/hooks/useReadwiseSync';
 
 const fire = (event: string) =>
   act(async () => {
@@ -118,124 +97,6 @@ describe('exporters report what they moved', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-  });
-
-  it('Readwise: counts the notes it pushed', async () => {
-    h.readwisePush.mockResolvedValue({ success: true, sent: 1 });
-    renderHook(() => useReadwiseSync('k'));
-
-    await fire('readwise-push-all');
-
-    expect(readFlowState().entries[0]).toMatchObject({
-      connector: 'readwise',
-      direction: 'push',
-      kind: 'notes',
-      count: 1,
-      bookTitle: 'Dune',
-    });
-  });
-
-  it('Readwise: leaves out notes it did not send, such as deleted ones', async () => {
-    h.readwisePush.mockResolvedValue({ success: true, sent: 0 });
-    renderHook(() => useReadwiseSync('k'));
-
-    await fire('readwise-push-all');
-
-    expect(readFlowState().entries).toEqual([]);
-    expect(readFlowState().totals['readwise:push:notes']?.lastSuccessAt).toBeGreaterThan(0);
-  });
-
-  it('Readwise: logs a refused push', async () => {
-    h.readwisePush.mockResolvedValue({ success: false, message: 'Bad token' });
-    renderHook(() => useReadwiseSync('k'));
-
-    await fire('readwise-push-all');
-
-    expect(readFlowState().entries[0]).toMatchObject({ connector: 'readwise', error: 'Bad token' });
-  });
-
-  it('Notion: counts inserted, updated and deleted notes, not skipped ones', async () => {
-    h.notionSync.mockResolvedValue({
-      success: true,
-      inserted: 2,
-      updated: 1,
-      deleted: 1,
-      skipped: 9,
-    });
-    renderHook(() => useNotionSync('k'));
-
-    await fire('notion-push-all');
-
-    expect(readFlowState().entries[0]).toMatchObject({ connector: 'notion', count: 4 });
-  });
-
-  it('Notion: logs a failed push', async () => {
-    h.notionSync.mockResolvedValue({ success: false, message: 'Forbidden' });
-    renderHook(() => useNotionSync('k'));
-
-    await fire('notion-push-all');
-
-    expect(readFlowState().entries[0]).toMatchObject({ connector: 'notion', error: 'Forbidden' });
-  });
-
-  it('Hardcover: counts new and updated notes', async () => {
-    h.hardcoverNotes.mockResolvedValue({ link: {}, inserted: 2, updated: 1, skipped: 5 });
-    renderHook(() => useHardcoverSync('k'));
-
-    await fire('hardcover-push-notes');
-
-    expect(readFlowState().entries[0]).toMatchObject({
-      connector: 'hardcover',
-      kind: 'notes',
-      count: 3,
-    });
-  });
-
-  it('Hardcover: reports progress pushes', async () => {
-    h.hardcoverProgress.mockResolvedValue({});
-    renderHook(() => useHardcoverSync('k'));
-
-    await fire('hardcover-push-progress');
-
-    expect(readFlowState().entries[0]).toMatchObject({ connector: 'hardcover', kind: 'progress' });
-  });
-
-  it('Hardcover: logs a failed push', async () => {
-    h.hardcoverProgress.mockRejectedValue(new Error('Rate limited'));
-    renderHook(() => useHardcoverSync('k'));
-
-    await fire('hardcover-push-progress');
-
-    expect(readFlowState().entries[0]).toMatchObject({ error: 'Rate limited' });
-  });
-
-  it('Hardcover: a book it cannot match is not a broken sync', async () => {
-    h.hardcoverProgress.mockRejectedValue(new HardcoverUnmatchedError('No match'));
-    renderHook(() => useHardcoverSync('k'));
-
-    await fire('hardcover-push-progress');
-
-    expect(readFlowState().entries).toEqual([]);
-  });
-
-  it('Pagebound: reports progress pushes and failures', async () => {
-    h.pageboundPush.mockResolvedValueOnce({});
-    renderHook(() => usePageboundSync('k'));
-    await fire('pagebound-push-progress');
-    expect(readFlowState().entries[0]).toMatchObject({ connector: 'pagebound', kind: 'progress' });
-
-    h.pageboundPush.mockRejectedValueOnce(new Error('Session expired'));
-    await fire('pagebound-push-progress');
-    expect(readFlowState().entries[0]).toMatchObject({ error: 'Session expired' });
-  });
-
-  it('Pagebound: a book it cannot take is not a broken sync', async () => {
-    h.pageboundPush.mockRejectedValueOnce(new PageboundBookError('No match'));
-    renderHook(() => usePageboundSync('k'));
-
-    await fire('pagebound-push-progress');
-
-    expect(readFlowState().entries).toEqual([]);
   });
 
   it('Obsidian: counts the highlights it changed in the vault', async () => {

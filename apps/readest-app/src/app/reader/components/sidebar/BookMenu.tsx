@@ -15,7 +15,6 @@ import { isWebAppPlatform } from '@/services/environment';
 import { eventDispatcher } from '@/utils/event';
 import { canPairAudiobook } from '@/utils/audiobook';
 import { DOWNLOAD_READEST_URL } from '@/services/constants';
-import { getChapterSeries } from '@/services/anilist';
 import { saveViewSettings } from '@/helpers/settings';
 import { setProofreadRulesVisibility } from '@/app/reader/components/ProofreadRules';
 import { setAboutDialogVisible } from '@/components/AboutWindow';
@@ -145,47 +144,10 @@ const BookMenu: React.FC<BookMenuProps> = ({
     eventDispatcher.dispatch('push-kosync', { bookKey: sideBarBookKey, provider });
     setIsDropdownOpen?.(false);
   };
-  const handlePushReadwise = () => {
-    eventDispatcher.dispatch('readwise-push-all', { bookKey: sideBarBookKey });
-    setIsDropdownOpen?.(false);
-  };
-  const handlePushNotion = () => {
-    eventDispatcher.dispatch('notion-push-all', { bookKey: sideBarBookKey });
-    setIsDropdownOpen?.(false);
-  };
   const handlePushObsidian = () => {
     eventDispatcher.dispatch('obsidian-push-all', { bookKey: sideBarBookKey });
     setIsDropdownOpen?.(false);
   };
-  const handlePushHardcoverNotes = () => {
-    eventDispatcher.dispatch('hardcover-push-notes', { bookKey: sideBarBookKey });
-    setIsDropdownOpen?.(false);
-  };
-  const handlePushHardcoverProgress = () => {
-    eventDispatcher.dispatch('hardcover-push-progress', { bookKey: sideBarBookKey });
-    setIsDropdownOpen?.(false);
-  };
-  const handlePullHardcoverProgress = () => {
-    eventDispatcher.dispatch('hardcover-pull-progress', { bookKey: sideBarBookKey });
-    setIsDropdownOpen?.(false);
-  };
-  // Hosted by ReaderContent (like the audiobook dialog) so the picker
-  // outlives this dropdown.
-  const handleLinkHardcoverBook = () => {
-    eventDispatcher.dispatch('hardcover-link-book', { bookKey: sideBarBookKey });
-    setIsDropdownOpen?.(false);
-  };
-  const hardcoverLink = bookConfig?.hardcover;
-  const handlePushPageboundProgress = () => {
-    eventDispatcher.dispatch('pagebound-push-progress', { bookKey: sideBarBookKey });
-    setIsDropdownOpen?.(false);
-  };
-  const handleLinkPageboundBook = () => {
-    eventDispatcher.dispatch('pagebound-link-book', { bookKey: sideBarBookKey });
-    setIsDropdownOpen?.(false);
-  };
-  const pageboundLink = bookConfig?.pagebound;
-  const pageboundEnabled = !!(settings.pagebound?.enabled && settings.pagebound.refreshToken);
   const handlePushNeoDBProgress = () => {
     eventDispatcher.dispatch('neodb-push-progress', { bookKey: sideBarBookKey });
     setIsDropdownOpen?.(false);
@@ -201,18 +163,6 @@ const BookMenu: React.FC<BookMenuProps> = ({
   const neodbEnabled = !!(settings.neodb?.enabled && settings.neodb.accessToken);
   const neodbLink =
     bookConfig?.neodb?.server === settings.neodb?.server ? bookConfig?.neodb : undefined;
-  const handlePushAniListProgress = () => {
-    eventDispatcher.dispatch('anilist-push-progress', { bookKey: sideBarBookKey });
-    setIsDropdownOpen?.(false);
-  };
-  const handleLinkAniListSeries = () => {
-    eventDispatcher.dispatch('anilist-link-series', { bookKey: sideBarBookKey });
-    setIsDropdownOpen?.(false);
-  };
-  const anilistEnabled = !!(settings.anilist?.enabled && settings.anilist.accessToken);
-  const anilistSeries =
-    anilistEnabled && bookData?.book ? getChapterSeries(bookData.book) : undefined;
-  const anilistLink = anilistSeries ? settings.anilist.series[anilistSeries] : undefined;
   const obsidianEnabled = !!(settings.obsidian?.enabled && settings.obsidian.folder);
   const bookOrbitProgressSync =
     settings.bookorbit.enabled && settings.bookorbit.syncProgress && !!settings.bookorbit.userkey;
@@ -278,15 +228,8 @@ const BookMenu: React.FC<BookMenuProps> = ({
       {(settings.kosync.enabled ||
         bookOrbitProgressSync ||
         grimmoryProgressSync ||
-        settings.readwise.enabled ||
-        settings.hardcover.enabled ||
-        pageboundEnabled ||
         neodbEnabled ||
-        anilistSeries ||
-        obsidianEnabled ||
-        (settings.notion.enabled && settings.notion.accessToken && settings.notion.databaseId)) && (
-        <hr aria-hidden='true' className='border-base-200 my-1' />
-      )}
+        obsidianEnabled) && <hr aria-hidden='true' className='border-base-200 my-1' />}
       {settings.kosync.enabled && (
         <MenuItem label={_('KOReader Sync')} detailsOpen={false} buttonClass='py-2'>
           <ul className='flex flex-col ps-1'>
@@ -311,52 +254,10 @@ const BookMenu: React.FC<BookMenuProps> = ({
           </ul>
         </MenuItem>
       )}
-      {settings.readwise.enabled && (
-        <MenuItem label={_('Readwise Sync')} detailsOpen={false} buttonClass='py-2'>
-          <ul className='flex flex-col ps-1'>
-            <MenuItem label={_('Push Highlights')} noIcon onClick={handlePushReadwise} />
-          </ul>
-        </MenuItem>
-      )}
-      {settings.notion.enabled && settings.notion.accessToken && settings.notion.databaseId && (
-        <MenuItem label={_('Notion Sync')} detailsOpen={false} buttonClass='py-2'>
-          <ul className='flex flex-col ps-1'>
-            <MenuItem label={_('Push Notes')} noIcon onClick={handlePushNotion} />
-          </ul>
-        </MenuItem>
-      )}
       {obsidianEnabled && (
         <MenuItem label={_('Obsidian Sync')} detailsOpen={false} buttonClass='py-2'>
           <ul className='flex flex-col ps-1'>
             <MenuItem label={_('Push Notes')} noIcon onClick={handlePushObsidian} />
-          </ul>
-        </MenuItem>
-      )}
-      {settings.hardcover.enabled && (
-        <MenuItem label={_('Hardcover Sync')} detailsOpen={false} buttonClass='py-2'>
-          <ul className='flex flex-col ps-1'>
-            <MenuItem label={_('Push Progress')} noIcon onClick={handlePushHardcoverProgress} />
-            <MenuItem label={_('Pull Progress')} noIcon onClick={handlePullHardcoverProgress} />
-            <MenuItem label={_('Push Notes')} noIcon onClick={handlePushHardcoverNotes} />
-            <MenuItem
-              label={_('Link Book')}
-              description={hardcoverLink?.title}
-              noIcon
-              onClick={handleLinkHardcoverBook}
-            />
-          </ul>
-        </MenuItem>
-      )}
-      {pageboundEnabled && (
-        <MenuItem label={_('Pagebound Sync')} detailsOpen={false} buttonClass='py-2'>
-          <ul className='flex flex-col ps-1'>
-            <MenuItem label={_('Push Progress')} noIcon onClick={handlePushPageboundProgress} />
-            <MenuItem
-              label={_('Link Book')}
-              description={pageboundLink?.title}
-              noIcon
-              onClick={handleLinkPageboundBook}
-            />
           </ul>
         </MenuItem>
       )}
@@ -370,21 +271,6 @@ const BookMenu: React.FC<BookMenuProps> = ({
               description={neodbLink?.title}
               noIcon
               onClick={handleLinkNeoDBBook}
-            />
-          </ul>
-        </MenuItem>
-      )}
-      {anilistSeries && (
-        <MenuItem label={_('AniList Sync')} detailsOpen={false} buttonClass='py-2'>
-          <ul className='flex flex-col ps-1'>
-            {anilistLink && (
-              <MenuItem label={_('Push Progress')} noIcon onClick={handlePushAniListProgress} />
-            )}
-            <MenuItem
-              label={_('Link Series')}
-              description={anilistLink?.title}
-              noIcon
-              onClick={handleLinkAniListSeries}
             />
           </ul>
         </MenuItem>
