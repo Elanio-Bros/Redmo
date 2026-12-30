@@ -137,7 +137,7 @@ const BookContextMenu: React.FC<BookContextMenuProps> = ({
         >
         <div
           dir='auto'
-          className='border-base-200 text-base-content/65 mb-1 line-clamp-1 border-b px-2.5 py-1.5 text-xs font-semibold'
+          className='border-base-300/60 text-base-content/65 mb-1 line-clamp-1 border-b px-2.5 py-1.5 text-xs font-semibold'
           title={book.title}
         >
           {book.title}
@@ -146,7 +146,7 @@ const BookContextMenu: React.FC<BookContextMenuProps> = ({
           type='button'
           role='menuitem'
           onClick={() => runAndClose(() => onAssignShelves(book))}
-          className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
+          className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
         >
           <MdCollectionsBookmark aria-hidden='true' className='h-4 w-4 shrink-0' />
           <span className='truncate'>{_('Add to shelves...')}</span>
@@ -157,7 +157,7 @@ const BookContextMenu: React.FC<BookContextMenuProps> = ({
             type='button'
             role='menuitem'
             onClick={() => runAndClose(() => onRemoveFromShelf(book))}
-            className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
+            className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
           >
             <MdBookmarkRemove aria-hidden='true' className='h-4 w-4 shrink-0' />
             <span className='truncate'>{_('Remove from this shelf')}</span>
@@ -168,7 +168,7 @@ const BookContextMenu: React.FC<BookContextMenuProps> = ({
           type='button'
           role='menuitem'
           onClick={() => runAndClose(() => onShowDetails(book))}
-          className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
+          className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
         >
           <MdInfoOutline aria-hidden='true' className='h-4 w-4 shrink-0' />
           <span className='truncate'>{_('Book details')}</span>
@@ -178,19 +178,19 @@ const BookContextMenu: React.FC<BookContextMenuProps> = ({
           type='button'
           role='menuitem'
           onClick={() => runAndClose(() => onSelect(book))}
-          className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
+          className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
         >
           <MdCheckCircleOutline aria-hidden='true' className='h-4 w-4 shrink-0' />
           <span className='truncate'>{isSelected ? _('Deselect') : _('Select')}</span>
         </button>
 
-        <div className='border-base-200 my-1 border-t' role='separator' />
+        <div className='border-base-300/60 my-1 border-t' role='separator' />
 
         <button
           type='button'
           role='menuitem'
           onClick={() => runAndClose(() => onDelete(book))}
-          className='text-error hover:bg-error/10 focus-visible:bg-error/10 flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
+          className='text-error hover:bg-error/10 focus-visible:bg-error/10 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
         >
           <MdDelete aria-hidden='true' className='h-4 w-4 shrink-0' />
           <span className='truncate'>{_('Delete book')}</span>

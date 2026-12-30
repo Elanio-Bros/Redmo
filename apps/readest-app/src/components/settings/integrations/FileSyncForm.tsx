@@ -265,6 +265,7 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
           />
         </SettingsRow>
         <SettingsRow
+          asLabel={false}
           label={
             syncProgressLabel
               ? syncProgressLabel
@@ -283,7 +284,7 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
             onClick={handleSyncNow}
             disabled={isSyncing || syncNowDisabled}
             className={clsx(
-              'btn btn-ghost btn-sm h-8 min-h-8 gap-1 px-2',
+              'btn btn-ghost btn-sm eink-bordered min-h-9 gap-1.5 px-3',
               (isSyncing || syncNowDisabled) && 'opacity-60',
             )}
             title={_('Sync now')}

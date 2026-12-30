@@ -115,6 +115,7 @@ const SelfHostedServerForm: React.FC<SelfHostedServerFormProps> = ({ onBack }) =
           <BoxedList title={_('Server Configuration')}>
             <SettingsRow label={_('API Base URL')}>
               <SettingsInput
+                dir='ltr'
                 placeholder='https://readest.example.com'
                 value={apiBaseUrl}
                 onChange={(e) => setApiBaseUrl(e.target.value)}
@@ -122,6 +123,7 @@ const SelfHostedServerForm: React.FC<SelfHostedServerFormProps> = ({ onBack }) =
             </SettingsRow>
             <SettingsRow label={_('Supabase URL')}>
               <SettingsInput
+                dir='ltr'
                 placeholder='https://supabase.example.com'
                 value={supabaseUrl}
                 onChange={(e) => setSupabaseUrl(e.target.value)}
@@ -130,6 +132,7 @@ const SelfHostedServerForm: React.FC<SelfHostedServerFormProps> = ({ onBack }) =
             </SettingsRow>
             <SettingsRow label={_('Supabase Anon Key')}>
               <SettingsInput
+                dir='ltr'
                 type='password'
                 placeholder='eyJ...'
                 value={supabaseAnonKey}
@@ -139,18 +142,29 @@ const SelfHostedServerForm: React.FC<SelfHostedServerFormProps> = ({ onBack }) =
             </SettingsRow>
 
             <div className='space-y-3 px-4 py-3'>
-              {error && <p className='text-error text-sm'>{error}</p>}
-              {savedNotice && <p className='text-success text-sm'>{savedNotice}</p>}
+              {error && (
+                <p role='alert' className='text-error text-sm'>
+                  {error}
+                </p>
+              )}
+              {savedNotice && (
+                <p role='status' className='text-success text-sm'>
+                  {savedNotice}
+                </p>
+              )}
 
               <div className='flex flex-wrap items-center gap-2'>
-                <button type='submit' className='btn btn-contrast btn-sm eink-bordered'>
+                <button
+                  type='submit'
+                  className='btn btn-contrast eink-bordered min-h-11 rounded-lg px-5 text-sm font-medium'
+                >
                   {_('Save')}
                 </button>
                 {savedNotice && (
                   <button
                     type='button'
                     onClick={handleReload}
-                    className='btn btn-ghost btn-sm eink-bordered'
+                    className='btn btn-ghost eink-bordered min-h-11 rounded-lg px-4 text-sm font-medium'
                   >
                     {_('Reload App')}
                   </button>

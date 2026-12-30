@@ -193,9 +193,9 @@ const FTPForm: React.FC = () => {
             onClick={handleDisconnect}
             className={clsx(
               'eink-bordered',
-              'h-10 rounded-lg px-4 text-sm font-medium',
+              'min-h-11 rounded-lg px-4 text-sm font-medium',
               'text-error hover:bg-error/10',
-              'transition-colors duration-150',
+              'not-eink:transition-colors duration-150',
               'focus-visible:ring-error/40 focus-visible:outline-hidden focus-visible:ring-2',
             )}
           >
@@ -319,9 +319,9 @@ const FTPForm: React.FC = () => {
             onClick={() => setShowPassword((v) => !v)}
             className={clsx(
               'absolute end-2 top-1/2 -translate-y-1/2',
-              'flex h-8 w-8 items-center justify-center rounded-sm',
+              'flex h-9 w-9 items-center justify-center rounded-sm',
               'text-base-content/60 hover:text-base-content',
-              'hover:bg-base-200/60 transition-colors duration-150',
+              'hover:bg-base-200/60 not-eink:transition-colors duration-150',
               'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
             )}
             aria-label={showPassword ? _('Hide password') : _('Show password')}
@@ -368,7 +368,7 @@ const FTPForm: React.FC = () => {
           type='button'
           onClick={handleTestConnection}
           disabled={isTesting || isConnecting || isForgetting || !canSubmit}
-          className='btn btn-ghost eink-bordered h-10 min-h-10 rounded-lg px-4 text-sm font-medium'
+          className='btn btn-ghost eink-bordered min-h-11 rounded-lg px-4 text-sm font-medium'
         >
           {isTesting ? <span className='loading loading-spinner loading-sm' /> : _('Test Connection')}
         </button>
@@ -376,8 +376,8 @@ const FTPForm: React.FC = () => {
           type='submit'
           disabled={isConnecting || isTesting || isForgetting || !canSubmit}
           className={clsx(
-            'btn btn-contrast',
-            'h-10 min-h-10 rounded-lg border-0 px-5 text-sm font-medium',
+            'btn btn-contrast eink-bordered',
+            'min-h-11 rounded-lg border-0 px-5 text-sm font-medium',
             'focus-visible:ring-base-content/40 focus-visible:outline-hidden focus-visible:ring-2',
             isConnecting && 'opacity-60',
           )}

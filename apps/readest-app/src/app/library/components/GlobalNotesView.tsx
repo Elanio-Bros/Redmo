@@ -2,13 +2,17 @@
 
 import clsx from 'clsx';
 import dayjs from 'dayjs';
+import * as CFI from 'foliate-js/epubcfi.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import {
   MdArrowBack,
+  MdCheck,
   MdChevronRight,
   MdClose,
   MdCollectionsBookmark,
+  MdContentCopy,
+  MdDownload,
   MdFormatQuote,
   MdMenuBook,
   MdOpenInNew,
@@ -17,10 +21,12 @@ import {
 
 import type { Book } from '@/types/book';
 import { useEnv } from '@/context/EnvContext';
+import { useBookCoverUrl } from '@/hooks/useBookCoverUrl';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useThemeStore } from '@/store/themeStore';
+import { eventDispatcher } from '@/utils/event';
 import { readBookshelves } from '@/services/bookshelves/state';
 import {
   bookshelfName,
@@ -66,6 +72,98 @@ const STYLE_LABELS: Record<string, string> = {
   squiggly: 'Squiggly',
 };
 
+function compareCfiSafe(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  if (a.startsWith('epubcfi(') && b.startsWith('epubcfi(')) {
+    try {
+      return CFI.compare(a, b);
+    } catch {
+      // Fallback to natural lexical comparison for non-standard CFIs
+    }
+  }
+  return a.localeCompare(b, undefined, { numeric: true });
+}
+
+function formatSingleNoteClipboard(note: IndexedBookNote): string {
+  const parts: string[] = [];
+  if (note.text.trim()) {
+    parts.push(`> ${note.text.trim().replace(/\n/g, '\n> ')}`);
+  }
+  if (note.note.trim()) {
+    parts.push(note.note.trim());
+  }
+  return parts.join('\n\n');
+}
+
+function formatDocumentNotesMarkdown(
+  title: string,
+  author: string,
+  notesList: IndexedBookNote[],
+): string {
+  const lines: string[] = [`# ${title}`];
+  if (author.trim()) {
+    lines.push(`*${author.trim()}*`);
+  }
+  lines.push('');
+
+  for (const note of notesList) {
+    const meta: string[] = [];
+    if (note.chapter?.trim()) meta.push(note.chapter.trim());
+    if (note.updatedAt) meta.push(dayjs(note.updatedAt).format('YYYY-MM-DD HH:mm'));
+    if (meta.length > 0) {
+      lines.push(`### ${meta.join(' — ')}`);
+      lines.push('');
+    }
+    if (note.text.trim()) {
+      lines.push(`> ${note.text.trim().replace(/\n/g, '\n> ')}`);
+      lines.push('');
+    }
+    if (note.note.trim()) {
+      lines.push(note.note.trim());
+      lines.push('');
+    }
+    lines.push('---');
+    lines.push('');
+  }
+
+  return lines.join('\n').trimEnd() + '\n';
+}
+
+function sanitizeMarkdownFilename(title: string): string {
+  const cleaned = title
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+  return `${cleaned || 'book'}-notes.md`;
+}
+
+const BookCoverThumb: React.FC<{ book?: Book }> = React.memo(({ book }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const coverUrl = useBookCoverUrl(book, containerRef);
+
+  return (
+    <div
+      ref={containerRef}
+      className='bg-base-200/80 border-base-300/70 eink-bordered flex h-12 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md border'
+    >
+      {coverUrl ? (
+        <img
+          src={coverUrl}
+          alt=''
+          loading='lazy'
+          className='h-full w-full object-cover'
+        />
+      ) : (
+        <MdMenuBook aria-hidden='true' className='text-base-content/55 h-5 w-5' />
+      )}
+    </div>
+  );
+});
+BookCoverThumb.displayName = 'BookCoverThumb';
+
 const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
   libraryBooks,
   onOpenNote,
@@ -81,7 +179,19 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
   const [selectedColors, setSelectedColors] = useState<string[]>([]);
   const [selectedStyles, setSelectedStyles] = useState<string[]>([]);
   const [kindFilter, setKindFilter] = useState<'all' | 'notes'>('all');
+  const [noteSortOrder, setNoteSortOrder] = useState<'recent' | 'book'>('recent');
   const [selectedBookHash, setSelectedBookHash] = useState<string>('');
+  const [copiedNoteKey, setCopiedNoteKey] = useState<string | null>(null);
+  const [copiedAll, setCopiedAll] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const copyAllTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (copyAllTimerRef.current !== null) window.clearTimeout(copyAllTimerRef.current);
+    };
+  }, []);
 
   const [notes, setNotes] = useState<IndexedBookNote[]>([]);
   const [facets, setFacets] = useState<GlobalNoteFacets | null>(null);
@@ -106,7 +216,10 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     const map = new Map<string, string[]>();
     const activeBooks = libraryBooks.filter((b) => !b.deletedAt);
     if (activeBooks.length === 0) return map;
-    const definitions = readBookshelves(settings);
+    const definitions = readBookshelves({
+      bookshelves: settings.bookshelves,
+      libraryRecentShelfEnabled: settings.libraryRecentShelfEnabled,
+    });
     const matches = matchBookshelves(activeBooks, definitions);
     const ownership = assignBookshelfOwnership(definitions, matches);
     const evaluated = evaluateBookshelves(activeBooks, definitions, '', undefined, matches, ownership);
@@ -123,7 +236,7 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
       }
     }
     return map;
-  }, [libraryBooks, settings, _]);
+  }, [libraryBooks, settings.bookshelves, settings.libraryRecentShelfEnabled, _]);
 
   // Escape / Android Back exits the selected book back to the list of annotated documents
   useKeyDownActions({
@@ -304,7 +417,109 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
       title: book?.title || facetBook?.bookTitle || firstNote?.bookTitle || _('Untitled'),
       author: book?.author || facetBook?.bookAuthor || firstNote?.bookAuthor || '',
     };
-  }, [selectedBookHash, booksByHash, facets, notes]);
+  }, [selectedBookHash, booksByHash, facets, notes, _]);
+
+  // Notes sorted by either Most recent or Book order (CFI) when inside a document
+  const sortedNotes = useMemo(() => {
+    if (!selectedBookHash) return notes;
+    const copy = [...notes];
+    if (noteSortOrder === 'book') {
+      copy.sort(
+        (a, b) => compareCfiSafe(a.cfi, b.cfi) || a.updatedAt - b.updatedAt,
+      );
+    } else {
+      copy.sort((a, b) => b.updatedAt - a.updatedAt);
+    }
+    return copy;
+  }, [notes, selectedBookHash, noteSortOrder]);
+
+  const handleCopyNote = useCallback(
+    async (note: IndexedBookNote) => {
+      const text = formatSingleNoteClipboard(note);
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        const key = `${note.bookHash}:${note.noteId}`;
+        setCopiedNoteKey(key);
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => {
+          setCopiedNoteKey(null);
+          copyTimerRef.current = null;
+        }, 1500);
+      } catch {
+        eventDispatcher.dispatch('toast', {
+          type: 'error',
+          message: _('Failed to copy to clipboard.'),
+        });
+      }
+    },
+    [_],
+  );
+
+  const handleCopyAllNotes = useCallback(async () => {
+    if (!selectedBookMeta || sortedNotes.length === 0) return;
+    const markdown = formatDocumentNotesMarkdown(
+      selectedBookMeta.title,
+      selectedBookMeta.author,
+      sortedNotes,
+    );
+    try {
+      await navigator.clipboard.writeText(markdown);
+      setCopiedAll(true);
+      if (copyAllTimerRef.current !== null) window.clearTimeout(copyAllTimerRef.current);
+      copyAllTimerRef.current = window.setTimeout(() => {
+        setCopiedAll(false);
+        copyAllTimerRef.current = null;
+      }, 1500);
+    } catch {
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: _('Failed to copy to clipboard.'),
+      });
+    }
+  }, [selectedBookMeta, sortedNotes, _]);
+
+  const handleExportMarkdown = useCallback(async () => {
+    if (!selectedBookMeta || sortedNotes.length === 0) return;
+    const markdown = formatDocumentNotesMarkdown(
+      selectedBookMeta.title,
+      selectedBookMeta.author,
+      sortedNotes,
+    );
+    const filename = sanitizeMarkdownFilename(selectedBookMeta.title);
+    try {
+      if (appService) {
+        const saved = await appService.saveFile(filename, markdown, {
+          mimeType: 'text/markdown;charset=utf-8',
+        });
+        if (saved) {
+          eventDispatcher.dispatch('toast', {
+            type: 'info',
+            message: _('Notes exported'),
+          });
+        }
+        return;
+      }
+      const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      eventDispatcher.dispatch('toast', {
+        type: 'info',
+        message: _('Notes exported'),
+      });
+    } catch {
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: _('Failed to export notes.'),
+      });
+    }
+  }, [selectedBookMeta, sortedNotes, appService, _]);
 
   // Color chips: when inside a document, compute counts for that document if no color filter is active
   const visibleColors = useMemo(() => {
@@ -348,7 +563,7 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     >
       {/* Selected document breadcrumb header */}
       {selectedBookHash && selectedBookMeta && (
-        <div className='border-base-300/60 bg-base-100/80 eink:bg-base-100 flex shrink-0 items-center gap-2 border-b px-4 py-2.5'>
+        <div className='border-base-300/60 bg-base-100/80 eink:bg-base-100 flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2.5'>
           <button
             type='button'
             onClick={() => setSelectedBookHash('')}
@@ -364,8 +579,39 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
             </h2>
           </div>
           <span className='bg-base-300/70 text-base-content/70 shrink-0 rounded-full px-2.5 py-0.5 text-xs tabular-nums'>
-            {notes.length}
+            {sortedNotes.length}
           </span>
+          {sortedNotes.length > 0 && (
+            <div className='flex shrink-0 items-center gap-1.5'>
+              <button
+                type='button'
+                onClick={() => void handleCopyAllNotes()}
+                aria-label={_('Copy all notes as Markdown')}
+                className='btn btn-ghost btn-sm eink-bordered h-9 min-h-9 gap-1.5 rounded-lg px-2.5 text-xs font-medium'
+              >
+                {copiedAll ? (
+                  <>
+                    <MdCheck aria-hidden='true' className='text-success h-4 w-4' />
+                    <span>{_('Copied')}</span>
+                  </>
+                ) : (
+                  <>
+                    <MdContentCopy aria-hidden='true' className='h-3.5 w-3.5' />
+                    <span>{_('Copy all')}</span>
+                  </>
+                )}
+              </button>
+              <button
+                type='button'
+                onClick={() => void handleExportMarkdown()}
+                aria-label={_('Export notes as Markdown')}
+                className='btn btn-ghost btn-sm eink-bordered h-9 min-h-9 gap-1.5 rounded-lg px-2.5 text-xs font-medium'
+              >
+                <MdDownload aria-hidden='true' className='h-4 w-4' />
+                <span>{_('Export .md')}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -442,6 +688,42 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
               {_('With notes')}
             </button>
           </div>
+
+          {/* Sort toggle (inside selected document): Most recent / Book order */}
+          {selectedBookHash && (
+            <div
+              role='group'
+              aria-label={_('Sort notes')}
+              className='eink-bordered border-base-300/80 bg-base-200/60 eink:bg-base-100 inline-flex rounded-lg border p-0.5'
+            >
+              <button
+                type='button'
+                onClick={() => setNoteSortOrder('recent')}
+                aria-pressed={noteSortOrder === 'recent'}
+                className={clsx(
+                  'h-8 rounded-md px-2.5 text-xs font-medium',
+                  noteSortOrder === 'recent'
+                    ? 'bg-base-100 text-base-content btn-contrast shadow-xs'
+                    : 'text-base-content/70 hover:text-base-content',
+                )}
+              >
+                {_('Most recent')}
+              </button>
+              <button
+                type='button'
+                onClick={() => setNoteSortOrder('book')}
+                aria-pressed={noteSortOrder === 'book'}
+                className={clsx(
+                  'h-8 rounded-md px-2.5 text-xs font-medium',
+                  noteSortOrder === 'book'
+                    ? 'bg-base-100 text-base-content btn-contrast shadow-xs'
+                    : 'text-base-content/70 hover:text-base-content',
+                )}
+              >
+                {_('Book order')}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Color & Style Filter Chips */}
@@ -618,12 +900,7 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                       )}
                     >
                       <div className='flex items-start gap-3'>
-                        <div className='bg-base-200/80 eink-bordered flex h-10 w-10 shrink-0 items-center justify-center rounded-lg'>
-                          <MdMenuBook
-                            aria-hidden='true'
-                            className='text-base-content/65 h-5 w-5'
-                          />
-                        </div>
+                        <BookCoverThumb book={booksByHash.get(summary.bookHash)} />
                         <div className='min-w-0 flex-1'>
                           <div className='flex items-center justify-between gap-2'>
                             <h3
@@ -697,7 +974,7 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
               }}
             />
           )
-        ) : notes.length === 0 ? (
+        ) : sortedNotes.length === 0 ? (
           /* Level 2: Empty state inside selected document */
           <div className='flex h-full flex-col items-center justify-center gap-3 p-6 text-center'>
             <MdFormatQuote aria-hidden='true' className='text-base-content/30 h-12 w-12' />
@@ -717,7 +994,7 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
         ) : (
           /* Level 2: Notes & Highlights marked in the selected document */
           <Virtuoso
-            data={notes}
+            data={sortedNotes}
             computeItemKey={(_index, note) => `${note.bookHash}:${note.noteId}`}
             style={{ height: '100%' }}
             components={{
@@ -735,6 +1012,8 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
               const dateLabel = note.updatedAt
                 ? dayjs(note.updatedAt).format('YYYY-MM-DD HH:mm')
                 : '';
+              const noteKey = `${note.bookHash}:${note.noteId}`;
+              const isCopied = copiedNoteKey === noteKey;
 
               return (
                 <div className='px-4 py-1.5'>
@@ -754,20 +1033,45 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                         {dateLabel && <span className='tabular-nums'>{dateLabel}</span>}
                       </div>
 
-                      {book && note.cfi && (
+                      <div className='flex shrink-0 items-center gap-1.5'>
                         <button
                           type='button'
-                          onClick={() => onOpenNote(book, note.cfi)}
+                          onClick={() => void handleCopyNote(note)}
+                          aria-label={_('Copy note')}
+                          title={isCopied ? _('Copied') : _('Copy')}
                           className={clsx(
-                            'btn btn-ghost btn-xs eink-bordered btn-contrast text-primary shrink-0 gap-1 rounded-md px-2 font-medium',
+                            'btn btn-ghost btn-xs eink-bordered shrink-0 gap-1 rounded-md px-2 font-medium',
                             'min-h-8',
                           )}
-                          title={_('Jump to Passage')}
                         >
-                          <MdOpenInNew aria-hidden='true' className='h-3.5 w-3.5' />
-                          <span>{_('Jump to Passage')}</span>
+                          {isCopied ? (
+                            <>
+                              <MdCheck aria-hidden='true' className='text-success h-3.5 w-3.5' />
+                              <span>{_('Copied')}</span>
+                            </>
+                          ) : (
+                            <>
+                              <MdContentCopy aria-hidden='true' className='h-3.5 w-3.5' />
+                              <span>{_('Copy')}</span>
+                            </>
+                          )}
                         </button>
-                      )}
+
+                        {book && note.cfi && (
+                          <button
+                            type='button'
+                            onClick={() => onOpenNote(book, note.cfi)}
+                            className={clsx(
+                              'btn btn-ghost btn-xs eink-bordered btn-contrast text-primary shrink-0 gap-1 rounded-md px-2 font-medium',
+                              'min-h-8',
+                            )}
+                            title={_('Jump to Passage')}
+                          >
+                            <MdOpenInNew aria-hidden='true' className='h-3.5 w-3.5' />
+                            <span>{_('Jump to Passage')}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {note.text && (

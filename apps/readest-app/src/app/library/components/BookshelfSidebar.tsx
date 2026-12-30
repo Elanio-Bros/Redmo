@@ -417,13 +417,13 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
                 }
               }}
             />
-            <div className='flex items-center justify-end gap-1'>
+            <div className='flex items-center justify-end gap-1.5'>
               <button
                 type='button'
                 disabled={savingNewShelf}
                 onClick={handleCancelNewShelf}
                 aria-label={_('Cancel')}
-                className='btn btn-ghost btn-xs eink-bordered h-8 min-h-8 px-2'
+                className='btn btn-ghost btn-xs eink-bordered h-9 min-h-9 px-2.5'
               >
                 <MdClose aria-hidden='true' className='h-4 w-4' />
                 <span>{_('Cancel')}</span>
@@ -432,7 +432,7 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
                 type='submit'
                 disabled={!newShelfName.trim() || savingNewShelf}
                 aria-label={_('Create bookshelf')}
-                className='btn btn-primary btn-xs btn-contrast eink-bordered h-8 min-h-8 px-2'
+                className='btn btn-primary btn-xs btn-contrast eink-bordered h-9 min-h-9 px-2.5'
               >
                 <MdCheck aria-hidden='true' className='h-4 w-4' />
                 <span>{_('Create')}</span>

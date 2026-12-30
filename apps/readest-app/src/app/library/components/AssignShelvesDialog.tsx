@@ -262,12 +262,12 @@ const AssignShelvesDialog: React.FC<AssignShelvesDialogProps> = ({
             placeholder={_('New shelf name...')}
             aria-label={_('New shelf name')}
             onChange={(e) => setNewShelfName(e.target.value)}
-            className='input input-sm eink-bordered bg-base-100 h-10 min-w-0 flex-1 text-sm'
+            className='input input-sm eink-bordered bg-base-100 h-11 min-w-0 flex-1 text-sm'
           />
           <button
             type='submit'
             disabled={!newShelfName.trim() || creating || saving}
-            className='btn btn-sm btn-ghost eink-bordered h-10 min-h-10 shrink-0 gap-1 px-3'
+            className='btn btn-sm btn-ghost eink-bordered h-11 min-h-11 shrink-0 gap-1 px-3'
           >
             <MdAdd aria-hidden='true' className='h-4 w-4' />
             <span>{_('New shelf')}</span>
@@ -275,7 +275,7 @@ const AssignShelvesDialog: React.FC<AssignShelvesDialogProps> = ({
         </form>
 
         {/* Assignable shelves checkbox list (Default + manual shelves) */}
-        <div className='eink-bordered border-base-200 max-h-64 overflow-y-auto rounded-lg border p-1'>
+        <div className='eink-bordered border-base-300/70 max-h-64 overflow-y-auto rounded-lg border p-1'>
           {assignableShelves.length === 0 ? (
             <div className='text-base-content/60 px-3 py-6 text-center text-sm'>
               {_('No manual shelves yet. Create one above to organize your books.')}

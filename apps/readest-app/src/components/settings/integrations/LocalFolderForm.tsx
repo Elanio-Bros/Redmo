@@ -109,7 +109,7 @@ const LocalFolderForm: React.FC = () => {
             type='button'
             onClick={handleChooseFolder}
             disabled={isPicking}
-            className='btn btn-ghost btn-sm eink-bordered shrink-0'
+            className='btn btn-ghost btn-sm eink-bordered min-h-9 shrink-0'
           >
             {stored?.folder?.trim() ? _('Change Folder') : _('Choose Folder')}
           </button>
@@ -130,9 +130,9 @@ const LocalFolderForm: React.FC = () => {
               onClick={handleDisconnect}
               className={clsx(
                 'eink-bordered',
-                'h-10 rounded-lg px-4 text-sm font-medium',
+                'min-h-11 rounded-lg px-4 text-sm font-medium',
                 'text-error hover:bg-error/10',
-                'transition-colors duration-150',
+                'not-eink:transition-colors duration-150',
                 'focus-visible:ring-error/40 focus-visible:outline-hidden focus-visible:ring-2',
               )}
             >
@@ -147,8 +147,8 @@ const LocalFolderForm: React.FC = () => {
               type='button'
               onClick={handleEnableExisting}
               className={clsx(
-                'btn btn-contrast',
-                'h-10 min-h-10 rounded-lg border-0 px-5 text-sm font-medium',
+                'btn btn-contrast eink-bordered',
+                'min-h-11 rounded-lg border-0 px-5 text-sm font-medium',
               )}
             >
               {_('Enable Local Folder Sync')}
