@@ -3690,5 +3690,9 @@
   "Uploads and shares book binaries across devices": "Envia e compartilha os arquivos dos livros entre dispositivos",
   "What to Sync": "O que sincronizar",
   "{{count}} book(s) selected": "{{count}} livro(s) selecionado(s)",
-  "{{count}} book(s) synced": "{{count}} livro(s) sincronizado(s)"
+  "{{count}} book(s) synced": "{{count}} livro(s) sincronizado(s)",
+  "Sync Folder": "Pasta de Sincronização",
+  "Sync with Sync Folder": "Sincronizar com Pasta de Sincronização",
+  "Enable Sync Folder": "Ativar Pasta de Sincronização",
+  "Sync Folder requires direct filesystem access and is only available in the Desktop or Mobile app.": "A Pasta de Sincronização precisa de acesso direto ao sistema de arquivos e só está disponível nos apps Desktop ou Mobile."
 }

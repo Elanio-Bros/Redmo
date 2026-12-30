@@ -81,7 +81,7 @@ const LocalFolderForm: React.FC = () => {
             asLabel={false}
             label={_('Desktop & Mobile Only')}
             description={_(
-              'Local Folder Sync requires direct filesystem access and is only available in the Desktop or Mobile app.',
+              'Sync Folder requires direct filesystem access and is only available in the Desktop or Mobile app.',
             )}
           />
         </BoxedList>
@@ -91,7 +91,7 @@ const LocalFolderForm: React.FC = () => {
 
   return (
     <div className='space-y-5'>
-      <BoxedList title={_('Local Sync Folder')}>
+      <BoxedList title={_('Sync Folder')}>
         <SettingsRow
           asLabel={false}
           label={_('Folder')}
@@ -151,7 +151,7 @@ const LocalFolderForm: React.FC = () => {
                 'min-h-11 rounded-lg border-0 px-5 text-sm font-medium',
               )}
             >
-              {_('Enable Local Folder Sync')}
+              {_('Enable Sync Folder')}
             </button>
           </div>
         )
