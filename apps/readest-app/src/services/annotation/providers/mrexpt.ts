@@ -105,8 +105,8 @@ export const mergeImportedBookNotes = (
 
 export interface MrexptConversionOptions {
   /**
-   * Color used for plain highlights (Moon+ Reader's "highlight" color
-   * doesn't map cleanly to Readest, so we pick a default).
+   * Fallback color used when an mrexpt entry does not specify a valid color
+   * (line 8 is 0, empty, or non-numeric).
    */
   highlightColor?: HighlightColor;
   /** Highlight style applied to all generated notes. */
@@ -401,7 +401,7 @@ export const convertMrexptEntriesToBookNotes = async (
       cfi,
       text: entry.word,
       style: highlightStyle,
-      color: highlightColor,
+      color: entry.colorHex ?? highlightColor,
       note: entry.note,
       createdAt,
       updatedAt: createdAt,

@@ -12,7 +12,7 @@ import { BoxedList, SettingLabel } from '../primitives';
 import NumberInput from '../NumberInput';
 import ColorInput from './ColorInput';
 
-const MAX_USER_HIGHLIGHT_COLORS = 10;
+export const MAX_USER_HIGHLIGHT_COLORS = 50;
 
 interface HighlightColorsEditorProps {
   customHighlightColors: Record<HighlightColor, string>;

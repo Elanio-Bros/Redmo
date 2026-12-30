@@ -1,7 +1,10 @@
 import clsx from 'clsx';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { HexColorInput, HexColorPicker } from 'react-colorful';
+import { CgColorPicker } from 'react-icons/cg';
 import { FaCheck } from 'react-icons/fa';
-import { MdLibraryAddCheck } from 'react-icons/md';
+import { MdClose, MdLibraryAddCheck } from 'react-icons/md';
 import { DEFAULT_HIGHLIGHT_COLORS, HighlightColor, HighlightStyle } from '@/types/book';
 import { useEnv } from '@/context/EnvContext';
 import { useThemeStore } from '@/store/themeStore';
@@ -10,7 +13,9 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { useDragScroll } from '@/hooks/useDragScroll';
 import { saveSysSettings } from '@/helpers/settings';
-import { LONG_HOLD_THRESHOLD } from '@/services/constants';
+import { HIGHLIGHT_COLOR_HEX, LONG_HOLD_THRESHOLD } from '@/services/constants';
+import { MAX_USER_HIGHLIGHT_COLORS } from '@/components/settings/theme/HighlightColorsEditor';
+import { eventDispatcher } from '@/utils/event';
 import { getHighlightColorLabel } from '../../utils/annotatorUtil';
 import { stubTranslation as _ } from '@/utils/misc';
 
@@ -37,6 +42,24 @@ interface HighlightOptionsProps {
 const OPTIONS_HEIGHT_PIX = 28;
 const OPTIONS_PADDING_PIX = 16;
 const LABEL_PREVIEW_MS = 2200;
+const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+const SHORT_HEX_COLOR_RE = /^#[0-9a-f]{3}$/i;
+
+const normalizeHexColor = (value: string): string => {
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed) return '';
+  const prefixed = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+  if (SHORT_HEX_COLOR_RE.test(prefixed)) {
+    const [, r, g, b] = prefixed;
+    return `#${r}${r}${g}${g}${b}${b}`;
+  }
+  return prefixed;
+};
+
+const isValidHexColor = (value: string): boolean => HEX_COLOR_RE.test(normalizeHexColor(value));
+
+const isSameHighlightColor = (a: HighlightColor, b: HighlightColor): boolean =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const HighlightOptions: React.FC<HighlightOptionsProps> = ({
   compact = false,
@@ -71,9 +94,12 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
   const [selectedStyle, setSelectedStyle] = useState<HighlightStyle>(_selectedStyle);
   const [selectedColor, setSelectedColor] = useState<HighlightColor>(_selectedColor);
   const [previewColor, setPreviewColor] = useState<HighlightColor | null>(null);
+  const [isColorPickerOpen, setIsColorPickerOpen] = useState(false);
+  const [pickerColor, setPickerColor] = useState<string>('#facc15');
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressTapRef = useRef(false);
+  const backdropPressedRef = useRef(false);
   const colorStripRef = useRef<HTMLDivElement | null>(null);
   const optionsGap = useResponsiveSize(compact ? 4 : 8);
   const size6 = useResponsiveSize(6);
@@ -200,6 +226,75 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
       clearPreviewTimer();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isColorPickerOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setIsColorPickerOpen(false);
+    };
+    const handleBackKey = (event: CustomEvent) => {
+      if (event.detail?.keyName !== 'Back') return false;
+      setIsColorPickerOpen(false);
+      return true;
+    };
+    document.addEventListener('keydown', handleKeyDown, true);
+    eventDispatcher.onSync('native-key-down', handleBackKey);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown, true);
+      eventDispatcher.offSync('native-key-down', handleBackKey);
+    };
+  }, [isColorPickerOpen]);
+
+  const resolveColorToHex = (color: HighlightColor): string => {
+    if (color.startsWith('#') && isValidHexColor(color)) {
+      return normalizeHexColor(color);
+    }
+    const mapped = customColors[color] || HIGHLIGHT_COLOR_HEX[color];
+    if (mapped && isValidHexColor(mapped)) {
+      return normalizeHexColor(mapped);
+    }
+    return '#facc15';
+  };
+
+  const handleOpenColorPicker = () => {
+    if (shouldSuppressStripClick()) return;
+    setPickerColor(resolveColorToHex(selectedColor));
+    setIsColorPickerOpen(true);
+  };
+
+  const normalizedPickerHex = normalizeHexColor(pickerColor);
+  const canApplyPickerColor = isValidHexColor(normalizedPickerHex);
+  const previewPickerHex = canApplyPickerColor ? normalizedPickerHex : resolveColorToHex(selectedColor);
+  const isPickerColorInPalette =
+    canApplyPickerColor &&
+    (userColors.some((entry) => normalizeHexColor(entry.hex) === normalizedPickerHex) ||
+      DEFAULT_HIGHLIGHT_COLORS.some(
+        (color) => normalizeHexColor(customColors[color] || HIGHLIGHT_COLOR_HEX[color] || '') === normalizedPickerHex,
+      ));
+  const canSaveToPalette =
+    canApplyPickerColor &&
+    !isPickerColorInPalette &&
+    userColors.length < MAX_USER_HIGHLIGHT_COLORS;
+  const isCustomUnsavedSelected =
+    selectedColor.startsWith('#') &&
+    !allColors.some((color) => isSameHighlightColor(color, selectedColor));
+
+  const handleSaveToPalette = () => {
+    if (!canSaveToPalette) return;
+    const nextUserColors = [...userColors, { hex: normalizedPickerHex }];
+    saveSysSettings(envConfig, 'globalReadSettings', {
+      ...globalReadSettings,
+      userHighlightColors: nextUserColors,
+    });
+  };
+
+  const handleApplyExactColor = () => {
+    if (!canApplyPickerColor) return;
+    setIsColorPickerOpen(false);
+    handleSelectColor(normalizedPickerHex);
+  };
 
   /**
    * The color a style would be drawn in, resolved to a hex the same way the
@@ -340,14 +435,10 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
       )}
 
       <div
-        ref={colorStripRef}
-        {...stripPointerHandlers}
         className={clsx(
           'not-eink:border-base-content/20 eink-bordered not-eink:shadow-xs flex items-center rounded-3xl border',
           'bg-base-300 theme-dark:bg-base-100',
-          isVertical ? 'flex-col overflow-y-auto' : 'flex-row overflow-x-auto',
-          !isVertical && 'cursor-grab',
-          !isVertical && isDraggingColorStrip && 'cursor-grabbing',
+          isVertical ? 'flex-col' : 'flex-row',
         )}
         style={{
           gap: size6,
@@ -362,57 +453,203 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
                 minWidth: isBwEink ? undefined : colorStripMinLength,
                 paddingInline: size8,
               }),
-          scrollbarWidth: 'none',
-          msOverflowStyle: 'none',
-          WebkitUserSelect: isDraggingColorStrip ? 'none' : undefined,
-          userSelect: isDraggingColorStrip ? 'none' : undefined,
         }}
       >
-        {allColors
-          .filter((c) => (isBwEink ? selectedColor === c : true))
-          .map((color) => {
-            const label = resolveHighlightLabel(color);
-            const swatchColor = customColors[color] || color;
-            return (
-              <div key={color} className='relative flex shrink-0 items-center justify-center'>
-                {previewColor === color && (
-                  <div
-                    className='eink-bordered pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-gray-800 px-2 py-0.5 text-[10px] text-white'
-                    style={{ maxWidth: 120 }}
-                  >
-                    {label}
-                  </div>
-                )}
-                <button
-                  aria-label={_('Select {{color}} color', { color: label })}
-                  title={label}
-                  onClick={() => handleColorClick(color)}
-                  onPointerDown={(event) => handleColorPointerDown(event, color)}
-                  onPointerUp={handleColorPointerEnd}
-                  onPointerLeave={handleColorPointerEnd}
-                  onPointerCancel={handleColorPointerEnd}
-                  style={{
-                    width: size16,
-                    height: size16,
-                    backgroundColor: isBwEink ? einkFgColor : swatchColor,
-                  }}
-                  className='flex items-center justify-center rounded-full p-0'
-                >
-                  {selectedColor === color && (
-                    <FaCheck
-                      size={size10}
-                      // Same reason as the marker glyph: on B&W e-ink the dot
-                      // is a base-content disc, so the check sets its own
-                      // contrasting ink and must not be flattened back.
-                      className={clsx(!isBwEink && 'text-base-content')}
-                      style={isBwEink ? { color: einkBgColor } : undefined}
-                    />
+        <div
+          ref={colorStripRef}
+          {...stripPointerHandlers}
+          className={clsx(
+            'flex min-h-0 min-w-0 flex-1 items-center',
+            isVertical ? 'flex-col overflow-y-auto' : 'flex-row overflow-x-auto',
+            !isVertical && 'cursor-grab',
+            !isVertical && isDraggingColorStrip && 'cursor-grabbing',
+          )}
+          style={{
+            gap: size6,
+            scrollbarWidth: 'none',
+            msOverflowStyle: 'none',
+            WebkitUserSelect: isDraggingColorStrip ? 'none' : undefined,
+            userSelect: isDraggingColorStrip ? 'none' : undefined,
+          }}
+        >
+          {allColors
+            .filter((c) => (isBwEink ? isSameHighlightColor(selectedColor, c) : true))
+            .map((color) => {
+              const label = resolveHighlightLabel(color);
+              const swatchColor = customColors[color] || color;
+              return (
+                <div key={color} className='relative flex shrink-0 items-center justify-center'>
+                  {previewColor === color && (
+                    <div
+                      className='eink-bordered pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-gray-800 px-2 py-0.5 text-[10px] text-white'
+                      style={{ maxWidth: 120 }}
+                    >
+                      {label}
+                    </div>
                   )}
+                  <button
+                    aria-label={_('Select {{color}} color', { color: label })}
+                    title={label}
+                    onClick={() => handleColorClick(color)}
+                    onPointerDown={(event) => handleColorPointerDown(event, color)}
+                    onPointerUp={handleColorPointerEnd}
+                    onPointerLeave={handleColorPointerEnd}
+                    onPointerCancel={handleColorPointerEnd}
+                    style={{
+                      width: size16,
+                      height: size16,
+                      backgroundColor: isBwEink ? einkFgColor : swatchColor,
+                    }}
+                    className='flex items-center justify-center rounded-full p-0'
+                  >
+                    {isSameHighlightColor(selectedColor, color) && (
+                      <FaCheck
+                        size={size10}
+                        // Same reason as the marker glyph: on B&W e-ink the dot
+                        // is a base-content disc, so the check sets its own
+                        // contrasting ink and must not be flattened back.
+                        className={clsx(!isBwEink && 'text-base-content')}
+                        style={isBwEink ? { color: einkBgColor } : undefined}
+                      />
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+        </div>
+        {!isBwEink && (
+          <>
+            <span
+              aria-hidden='true'
+              className={clsx(
+                'bg-base-content/20 shrink-0',
+                isVertical ? 'h-px w-3.5' : 'h-3.5 w-px',
+              )}
+            />
+            <button
+              type='button'
+              aria-label={_('Pick exact color')}
+              aria-expanded={isColorPickerOpen}
+              title={_('Pick exact color')}
+              onClick={handleOpenColorPicker}
+              className={clsx(
+                'flex shrink-0 items-center justify-center rounded-full p-0 transition-colors',
+                isCustomUnsavedSelected
+                  ? 'border-base-content/60 border'
+                  : 'not-eink:text-base-content/75 hover:not-eink:text-base-content',
+              )}
+              style={{
+                width: size16,
+                height: size16,
+                ...(isCustomUnsavedSelected
+                  ? { backgroundColor: selectedColor, color: '#1f2937' }
+                  : {}),
+              }}
+            >
+              <CgColorPicker size={size10 + 3} />
+            </button>
+          </>
+        )}
+      </div>
+
+      {typeof document !== 'undefined' &&
+        isColorPickerOpen &&
+        createPortal(
+          <div
+            data-capture-blocking-overlay='true'
+            className='fixed inset-0 z-[60] flex items-center justify-center bg-black/25 p-4'
+            onPointerDown={(e) => {
+              backdropPressedRef.current = e.target === e.currentTarget;
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (backdropPressedRef.current && e.target === e.currentTarget) {
+                setIsColorPickerOpen(false);
+              }
+              backdropPressedRef.current = false;
+            }}
+          >
+            <div
+              role='dialog'
+              aria-modal='true'
+              aria-label={_('Exact Color')}
+              className='eink-bordered bg-base-100 text-base-content not-eink:border-base-content/20 not-eink:shadow-2xl flex w-full max-w-[260px] flex-col gap-3 rounded-xl border p-3.5'
+            >
+              <div className='flex items-center justify-between gap-2'>
+                <div className='flex items-center gap-2'>
+                  <span
+                    className='eink-bordered inline-flex h-6 min-w-7 items-center justify-center rounded-md px-1.5 text-xs font-semibold'
+                    style={{
+                      ...(selectedStyle === 'highlight' && {
+                        backgroundColor: previewPickerHex,
+                        color: '#1f2937',
+                      }),
+                      ...((selectedStyle === 'underline' || selectedStyle === 'squiggly') && {
+                        textDecoration: 'underline',
+                        textDecorationThickness: '2px',
+                        textUnderlineOffset: '2px',
+                        textDecorationColor: previewPickerHex,
+                      }),
+                      ...(selectedStyle === 'squiggly' && { textDecorationStyle: 'wavy' }),
+                    }}
+                  >
+                    Aa
+                  </span>
+                  <span className='text-sm font-medium'>{_('Exact Color')}</span>
+                </div>
+                <button
+                  type='button'
+                  aria-label={_('Close')}
+                  onClick={() => setIsColorPickerOpen(false)}
+                  className='btn btn-ghost btn-circle btn-xs'
+                >
+                  <MdClose size={16} />
                 </button>
               </div>
-            );
-          })}
-      </div>
+
+              <HexColorPicker
+                color={previewPickerHex}
+                onChange={(hex) => setPickerColor(hex.toLowerCase())}
+                className='eink-bordered !w-full rounded-lg'
+              />
+
+              <HexColorInput
+                color={pickerColor}
+                onChange={(hex) => setPickerColor(hex.toLowerCase())}
+                prefixed
+                aria-label={_('Hex color')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && canApplyPickerColor) {
+                    e.preventDefault();
+                    handleApplyExactColor();
+                  }
+                }}
+                className='eink-bordered bg-base-200 text-base-content w-full rounded-md px-2.5 py-1.5 font-mono text-sm focus:outline-hidden'
+              />
+
+              <div className='flex items-center justify-end gap-2'>
+                {canSaveToPalette && (
+                  <button
+                    type='button'
+                    onClick={handleSaveToPalette}
+                    className='eink-bordered btn btn-ghost btn-sm flex-1 text-xs font-normal'
+                  >
+                    {_('+ Save to palette')}
+                  </button>
+                )}
+                <button
+                  type='button'
+                  disabled={!canApplyPickerColor}
+                  onClick={handleApplyExactColor}
+                  className='eink-bordered btn btn-primary btn-contrast btn-sm flex-1 text-xs'
+                >
+                  {_('Apply')}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

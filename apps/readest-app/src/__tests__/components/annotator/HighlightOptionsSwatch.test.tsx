@@ -76,6 +76,7 @@ vi.mock('@/app/reader/utils/annotatorUtil', () => ({
   getHighlightColorLabel: () => undefined,
 }));
 
+import { saveSysSettings } from '@/helpers/settings';
 import HighlightOptions from '@/app/reader/components/annotator/HighlightOptions';
 
 const renderOptions = (
@@ -309,5 +310,101 @@ describe('highlight options at page edges (#6162)', () => {
     );
     const options = container.querySelector<HTMLElement>('.highlight-options')!;
     expect(vertical ? options.style.left : options.style.top).toBe(`${offset}px`);
+  });
+});
+
+describe('inline exact color picker', () => {
+  beforeEach(() => {
+    vi.mocked(saveSysSettings).mockClear();
+  });
+
+  it('opens the exact color picker, applies an arbitrary #rrggbb hex, and dismisses', () => {
+    const onHandleHighlight = vi.fn();
+    const onDismiss = vi.fn();
+    const { getByRole } = render(
+      <HighlightOptions
+        isVertical={false}
+        popupWidth={300}
+        popupHeight={44}
+        triangleDir='up'
+        selectedStyle='highlight'
+        selectedColor='yellow'
+        onHandleHighlight={onHandleHighlight}
+        onDismiss={onDismiss}
+      />,
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Pick exact color' }));
+    const hexInput = getByRole('textbox', { name: 'Hex color' });
+    fireEvent.change(hexInput, { target: { value: '#ff9200' } });
+    fireEvent.click(getByRole('button', { name: 'Apply' }));
+
+    expect(saveSysSettings).toHaveBeenCalledWith(
+      expect.anything(),
+      'globalReadSettings',
+      expect.objectContaining({
+        highlightStyle: 'highlight',
+        highlightStyles: expect.objectContaining({ highlight: '#ff9200' }),
+      }),
+    );
+    expect(onHandleHighlight).toHaveBeenCalledWith(true);
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it('allows saving an unsaved exact hex color to userHighlightColors', () => {
+    const { getByRole } = renderOptions('yellow');
+
+    fireEvent.click(getByRole('button', { name: 'Pick exact color' }));
+    const hexInput = getByRole('textbox', { name: 'Hex color' });
+    fireEvent.change(hexInput, { target: { value: '#12ab34' } });
+    fireEvent.click(getByRole('button', { name: '+ Save to palette' }));
+
+    expect(saveSysSettings).toHaveBeenCalledWith(
+      expect.anything(),
+      'globalReadSettings',
+      expect.objectContaining({
+        userHighlightColors: [{ hex: '#12ab34' }],
+      }),
+    );
+  });
+
+  it('expands 3-digit shorthand hexes to #rrggbb when applying', () => {
+    const onHandleHighlight = vi.fn();
+    const { getByRole } = render(
+      <HighlightOptions
+        isVertical={false}
+        popupWidth={300}
+        popupHeight={44}
+        triangleDir='up'
+        selectedStyle='highlight'
+        selectedColor='yellow'
+        onHandleHighlight={onHandleHighlight}
+      />,
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Pick exact color' }));
+    const hexInput = getByRole('textbox', { name: 'Hex color' });
+    fireEvent.change(hexInput, { target: { value: '#f90' } });
+    fireEvent.click(getByRole('button', { name: 'Apply' }));
+
+    expect(saveSysSettings).toHaveBeenCalledWith(
+      expect.anything(),
+      'globalReadSettings',
+      expect.objectContaining({
+        highlightStyles: expect.objectContaining({ highlight: '#ff9900' }),
+      }),
+    );
+    expect(onHandleHighlight).toHaveBeenCalledWith(true);
+  });
+
+  it('hides the exact color picker trigger on B&W e-ink but shows it on color e-ink', () => {
+    mockViewSettings = { isEink: true, isColorEink: false };
+    const bw = renderOptions('yellow');
+    expect(bw.queryByRole('button', { name: 'Pick exact color' })).toBeNull();
+    cleanup();
+
+    mockViewSettings = { isEink: true, isColorEink: true };
+    const color = renderOptions('yellow');
+    expect(color.queryByRole('button', { name: 'Pick exact color' })).not.toBeNull();
   });
 });

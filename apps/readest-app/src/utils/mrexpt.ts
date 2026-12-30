@@ -42,6 +42,10 @@ export interface MrexptEntry {
   b6: number;
   /** Word character length as recorded by Moon+ Reader. */
   wordLength: number;
+  /** Raw Android signed 32-bit ARGB color integer from line 8, when present and non-zero. */
+  rawColor?: number;
+  /** Exact `#rrggbb` highlight color converted from `rawColor`, when present. */
+  colorHex?: string;
   /** Creation timestamp (ms). */
   timestamp: number;
   /** Book title as embedded in the entry. */
@@ -63,6 +67,28 @@ const safeParseInt = (value: string | undefined): number => {
   if (!/^\d+$/.test(numeric)) return 0;
   const parsed = parseInt(trimmed, 10);
   return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const safeParseOptionalInt = (value: string | undefined): number | undefined => {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const numeric = trimmed.replace(/^-/, '');
+  if (!/^\d+$/.test(numeric)) return undefined;
+  const parsed = parseInt(trimmed, 10);
+  return Number.isFinite(parsed) ? parsed : undefined;
+};
+
+/**
+ * Convert an Android signed 32-bit ARGB color integer (as stored in Moon+ Reader
+ * `.mrexpt` line 8) to a lowercase 6-digit `#rrggbb` hex string.
+ *
+ * Returns `undefined` for 0 or non-finite values so callers can fall back.
+ */
+export const androidArgbToHex = (rawColor: number): string | undefined => {
+  if (!Number.isFinite(rawColor) || rawColor === 0) return undefined;
+  const rgb = (rawColor >>> 0) & 0xffffff;
+  return `#${rgb.toString(16).padStart(6, '0')}`;
 };
 
 const isNumericLine = (value: string): boolean => {
@@ -101,6 +127,9 @@ export const parseMrexpt = (content: string): MrexptEntry[] => {
     const b5 = safeParseInt(lines[5]);
     const b6 = safeParseInt(lines[6]);
     const wordLength = safeParseInt(lines[7]);
+    const parsedColor = safeParseOptionalInt(lines[8]);
+    const rawColor = parsedColor !== undefined && parsedColor !== 0 ? parsedColor : undefined;
+    const colorHex = rawColor !== undefined ? androidArgbToHex(rawColor) : undefined;
     const timestamp = safeParseInt(lines[9]);
 
     let word = '';
@@ -150,6 +179,8 @@ export const parseMrexpt = (content: string): MrexptEntry[] => {
       b5,
       b6,
       wordLength,
+      rawColor,
+      colorHex,
       timestamp,
       bookTitle,
       bookPath,

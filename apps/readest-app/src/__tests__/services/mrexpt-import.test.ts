@@ -1,7 +1,12 @@
 // @vitest-environment node
 import { afterEach, describe, test, expect, vi } from 'vitest';
+import type { BookDoc } from '@/libs/document';
 import type { BookNote } from '@/types/book';
-import { mergeImportedBookNotes } from '@/services/annotation/providers/mrexpt';
+import { androidArgbToHex, parseMrexpt } from '@/utils/mrexpt';
+import {
+  convertMrexptEntriesToBookNotes,
+  mergeImportedBookNotes,
+} from '@/services/annotation/providers/mrexpt';
 import { mergeNotes } from '@/services/sync/file/merge';
 
 const makeNote = (overrides: Partial<BookNote> = {}): BookNote => ({
@@ -151,5 +156,153 @@ describe('an imported drawing', () => {
     const newer = drawing({ ink: [pen('s1'), pen('s3', 1500)], updatedAt: 1500 });
     const { merged } = mergeImportedBookNotes(existing, [newer]);
     expect(merged[0]!.ink!.map((s) => s.id)).toEqual(['s1', 's2', 's3']);
+  });
+});
+
+describe('androidArgbToHex', () => {
+  test('converts Android signed 32-bit ARGB integers to lowercase #rrggbb hex', () => {
+    expect(androidArgbToHex(-28160)).toBe('#ff9200');
+    expect(androidArgbToHex(-256)).toBe('#ffff00');
+    expect(androidArgbToHex(-16711936)).toBe('#00ff00');
+    expect(androidArgbToHex(-16777216)).toBe('#000000');
+    expect(androidArgbToHex(-1)).toBe('#ffffff');
+  });
+
+  test('returns undefined for 0 or non-finite values', () => {
+    expect(androidArgbToHex(0)).toBeUndefined();
+    expect(androidArgbToHex(Number.NaN)).toBeUndefined();
+    expect(androidArgbToHex(Number.POSITIVE_INFINITY)).toBeUndefined();
+  });
+});
+
+const buildMrexptEntry = ({
+  id,
+  colorLine,
+  word,
+  note = '',
+  typeMarker = note ? '0' : '1',
+  timestamp = 1700000000000,
+}: {
+  id: string;
+  colorLine: string;
+  word: string;
+  note?: string;
+  typeMarker?: string;
+  timestamp?: number;
+}) =>
+  [
+    id,
+    'Sample Book',
+    '/Books/Sample.epub',
+    '/books/sample.epub',
+    '0',
+    '0',
+    '10',
+    String(word.length),
+    colorLine,
+    String(timestamp),
+    '',
+    note,
+    word,
+    typeMarker,
+    '0',
+    '0',
+  ].join('\n');
+
+const buildMrexptFile = (entries: string[]) =>
+  `3\nindent:true\ntrim:true\n${entries.join('\n#\n')}\n`;
+
+describe('parseMrexpt color parsing', () => {
+  test('parses exact Android ARGB colors and preserves word/note/hasNote', () => {
+    const content = buildMrexptFile([
+      buildMrexptEntry({ id: '1', colorLine: '-28160', word: 'orange highlight' }),
+      buildMrexptEntry({
+        id: '2',
+        colorLine: '-256',
+        word: 'yellow note',
+        note: 'my note',
+        typeMarker: '0',
+      }),
+      buildMrexptEntry({ id: '3', colorLine: '-16711936', word: 'green highlight' }),
+    ]);
+
+    const parsed = parseMrexpt(content);
+    expect(parsed).toHaveLength(3);
+
+    expect(parsed[0]).toMatchObject({
+      entryId: '1',
+      word: 'orange highlight',
+      note: '',
+      hasNote: false,
+      rawColor: -28160,
+      colorHex: '#ff9200',
+    });
+    expect(parsed[1]).toMatchObject({
+      entryId: '2',
+      word: 'yellow note',
+      note: 'my note',
+      hasNote: true,
+      rawColor: -256,
+      colorHex: '#ffff00',
+    });
+    expect(parsed[2]).toMatchObject({
+      entryId: '3',
+      word: 'green highlight',
+      note: '',
+      hasNote: false,
+      rawColor: -16711936,
+      colorHex: '#00ff00',
+    });
+  });
+
+  test('treats 0, empty, and non-numeric color lines as undefined', () => {
+    const content = buildMrexptFile([
+      buildMrexptEntry({ id: '10', colorLine: '0', word: 'zero color' }),
+      buildMrexptEntry({ id: '11', colorLine: '', word: 'empty color' }),
+      buildMrexptEntry({ id: '12', colorLine: 'not-a-color', word: 'invalid color' }),
+    ]);
+
+    const parsed = parseMrexpt(content);
+    expect(parsed).toHaveLength(3);
+    for (const entry of parsed) {
+      expect(entry.rawColor).toBeUndefined();
+      expect(entry.colorHex).toBeUndefined();
+    }
+  });
+});
+
+describe('convertMrexptEntriesToBookNotes color preservation', () => {
+  const makeStubBookDoc = (): BookDoc =>
+    ({
+      toc: [{ label: 'Chapter 1', href: 'ch1.xhtml' }],
+      sections: [
+        {
+          id: 'ch1.xhtml',
+          href: 'ch1.xhtml',
+          cfi: 'epubcfi(/6/2!)',
+          // No createDocument needed: strategy 1 resolves section and falls back to section CFI
+          // when createDocument returns a minimal stub without DOM.
+          createDocument: async () => ({ body: null }) as unknown as Document,
+        },
+      ],
+      splitTOCHref: (href: string) => [href],
+    }) as unknown as BookDoc;
+
+  test('preserves each entry exact colorHex and falls back to highlightColor when missing', async () => {
+    const content = buildMrexptFile([
+      buildMrexptEntry({ id: '101', colorLine: '-28160', word: 'first' }),
+      buildMrexptEntry({ id: '102', colorLine: '-16711936', word: 'second', note: 'keep me' }),
+      buildMrexptEntry({ id: '103', colorLine: '0', word: 'third' }),
+      buildMrexptEntry({ id: '104', colorLine: '', word: 'fourth' }),
+    ]);
+    const entries = parseMrexpt(content);
+    const result = await convertMrexptEntriesToBookNotes(entries, makeStubBookDoc(), {
+      highlightColor: 'blue',
+      highlightStyle: 'highlight',
+    });
+
+    expect(result.notes).toHaveLength(4);
+    expect(result.notes.map((n) => n.color)).toEqual(['#ff9200', '#00ff00', 'blue', 'blue']);
+    expect(result.notes[1]!.note).toBe('keep me');
   });
 });
