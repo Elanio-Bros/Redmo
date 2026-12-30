@@ -1,5 +1,9 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+vi.mock('@/utils/supabase', () => ({
+  isSelfHostedServerConfigured: vi.fn(() => true),
+}));
 
 import {
   SYNC_CATEGORIES,
@@ -8,6 +12,7 @@ import {
   isSyncCategoryLocked,
 } from '@/services/sync/syncCategories';
 import { useSettingsStore } from '@/store/settingsStore';
+import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import type { SyncCategory, SystemSettings } from '@/types/settings';
 
 const setSettings = (patch: Partial<SystemSettings>): void => {
@@ -23,7 +28,10 @@ const clearSettings = (): void => {
   } as unknown as ReturnType<typeof useSettingsStore.getState>);
 };
 
-beforeEach(() => clearSettings());
+beforeEach(() => {
+  vi.mocked(isSelfHostedServerConfigured).mockReturnValue(true);
+  clearSettings();
+});
 afterEach(() => clearSettings());
 
 describe('isSyncCategoryEnabled', () => {
@@ -90,7 +98,7 @@ describe('isSyncCategoryEnabled', () => {
     });
 
     test('legacy plural/singular aliases are gated too', () => {
-      setSettings({ googleDrive: { enabled: true } } as Partial<SystemSettings>);
+      setSettings({ s3: { enabled: true } } as Partial<SystemSettings>);
       expect(isSyncCategoryEnabled('books')).toBe(false);
       expect(isSyncCategoryEnabled('configs')).toBe(false);
       expect(isSyncCategoryEnabled('config')).toBe(false);
@@ -114,14 +122,22 @@ describe('isSyncCategoryEnabled', () => {
       expect(isSyncCategoryEnabled('progress')).toBe(false);
     });
 
-    test('no gating when readest is the provider', () => {
+    test('no gating when self-hosted readest is the provider', () => {
       setSettings({
         webdav: { enabled: false },
-        googleDrive: { enabled: false },
+        s3: { enabled: false },
       } as Partial<SystemSettings>);
       expect(isSyncCategoryEnabled('book')).toBe(true);
       expect(isSyncCategoryEnabled('progress')).toBe(true);
       expect(isSyncCategoryEnabled('note')).toBe(true);
+    });
+
+    test('gates Readest Cloud book channels off by default when no self-hosted server is configured', () => {
+      vi.mocked(isSelfHostedServerConfigured).mockReturnValue(false);
+      setSettings({});
+      expect(isSyncCategoryEnabled('book')).toBe(false);
+      expect(isSyncCategoryEnabled('progress')).toBe(false);
+      expect(isSyncCategoryEnabled('note')).toBe(false);
     });
   });
 
@@ -224,10 +240,10 @@ describe('isSyncCategoryEnabled', () => {
   });
 
   describe('provider gating with multiple providers', () => {
-    test('native book channels stay on when Readest Cloud runs alongside Drive', () => {
+    test('native book channels stay on when self-hosted Readest Cloud runs alongside S3', () => {
       setSettings({
         readestCloud: { enabled: true },
-        googleDrive: { enabled: true },
+        s3: { enabled: true },
       } as Partial<SystemSettings>);
       expect(isSyncCategoryEnabled('book')).toBe(true);
       expect(isSyncCategoryEnabled('progress')).toBe(true);
@@ -237,7 +253,7 @@ describe('isSyncCategoryEnabled', () => {
     test('native book channels gate off when Readest Cloud is unchecked', () => {
       setSettings({
         readestCloud: { enabled: false },
-        googleDrive: { enabled: true },
+        s3: { enabled: true },
       } as Partial<SystemSettings>);
       expect(isSyncCategoryEnabled('book')).toBe(false);
       expect(isSyncCategoryEnabled('progress')).toBe(false);
@@ -246,8 +262,8 @@ describe('isSyncCategoryEnabled', () => {
       expect(isSyncCategoryEnabled('settings')).toBe(true);
     });
 
-    test('a legacy Drive user (no readestCloud field) keeps the native channels gated', () => {
-      setSettings({ googleDrive: { enabled: true } } as Partial<SystemSettings>);
+    test('an S3 user with no explicit readestCloud field keeps the native channels gated', () => {
+      setSettings({ s3: { enabled: true } } as Partial<SystemSettings>);
       expect(isSyncCategoryEnabled('book')).toBe(false);
     });
   });

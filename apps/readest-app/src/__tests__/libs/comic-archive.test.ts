@@ -447,4 +447,62 @@ describe('Native libarchive loader (RAR4, RAR5, CB7) & Web fallback', () => {
       code: 'UNSUPPORTED_WEB',
     });
   });
+
+  it('prefetches the next 2 pages in the background and deduplicates in-flight extractions', async () => {
+    const pageBytes: Record<string, Uint8Array<ArrayBuffer>> = {
+      '001.png': new Uint8Array([...TINY_PNG, 0x01]),
+      '002.png': new Uint8Array([...TINY_PNG, 0x02]),
+      '003.png': new Uint8Array([...TINY_PNG, 0x03]),
+      '004.png': new Uint8Array([...TINY_PNG, 0x04]),
+    };
+
+    const extractCounts: Record<string, number> = {};
+    let resolvePage2!: (buf: ArrayBuffer) => void;
+    const page2Promise = new Promise<ArrayBuffer>((resolve) => {
+      resolvePage2 = resolve;
+    });
+
+    mockedInvoke.mockImplementation(async (cmd, args) => {
+      if (cmd === 'comic_archive_list') {
+        return Object.entries(pageBytes).map(([name, bytes]) => ({ name, size: bytes.length }));
+      }
+      if (cmd === 'comic_archive_extract_entry') {
+        const { entryName } = args as { entryName: string };
+        extractCounts[entryName] = (extractCounts[entryName] ?? 0) + 1;
+        if (entryName === '002.png') {
+          return page2Promise;
+        }
+        return pageBytes[entryName]!.buffer;
+      }
+      throw new Error(`Unexpected invoke: ${cmd}`);
+    });
+
+    const loader = await makeNativeComicArchiveLoader('/comics/prefetch.cbr', 'prefetch-key');
+
+    // 1. Load page 1 — should immediately kick off background prefetch for 002.png and 003.png
+    const blob1 = await loader.loadBlob('001.png');
+    expect(new Uint8Array(await blob1!.arrayBuffer())).toEqual(pageBytes['001.png']);
+
+    // Allow microtasks to settle so background prefetch starts for pages 2 and 3
+    await Promise.resolve();
+    expect(extractCounts['001.png']).toBe(1);
+    expect(extractCounts['002.png']).toBe(1);
+    expect(extractCounts['003.png']).toBe(1);
+    expect(extractCounts['004.png']).toBeUndefined();
+
+    // 2. User turns to page 2 while prefetch for 002.png is STILL in-flight:
+    //    must join the existing in-flight promise instead of extracting a second time!
+    const userPage2Promise = loader.loadBlob('002.png');
+    expect(extractCounts['002.png']).toBe(1);
+
+    resolvePage2(pageBytes['002.png']!.buffer);
+    const blob2 = await userPage2Promise;
+    expect(new Uint8Array(await blob2!.arrayBuffer())).toEqual(pageBytes['002.png']);
+    expect(extractCounts['002.png']).toBe(1);
+
+    // 3. Page 3 was already prefetched into the in-memory LRU cache — zero extra extraction!
+    const blob3 = await loader.loadBlob('003.png');
+    expect(new Uint8Array(await blob3!.arrayBuffer())).toEqual(pageBytes['003.png']);
+    expect(extractCounts['003.png']).toBe(1);
+  });
 });

@@ -2,6 +2,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const gateMock = vi.fn();
+vi.mock('@/utils/supabase', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/supabase')>()),
+  isSelfHostedServerConfigured: vi.fn(() => true),
+}));
 vi.mock('@/services/sync/cloudSyncProvider', async (orig) => ({
   ...(await orig<typeof import('@/services/sync/cloudSyncProvider')>()),
   resolveCloudSyncGate: (...a: unknown[]) => gateMock(...a),
@@ -50,16 +54,16 @@ afterEach(() => setBook(null));
 
 describe('getBookDataDestinations', () => {
   test('returns every enabled, unpaused file-sync backend', async () => {
-    gateMock.mockReturnValue({ readest: false, backends: ['webdav', 'gdrive'], paused: false });
-    expect(await ids()).toEqual(['webdav', 'gdrive']);
+    gateMock.mockReturnValue({ readest: false, backends: ['webdav', 's3'], paused: false });
+    expect(await ids()).toEqual(['webdav', 's3']);
   });
 
   test('skips a backend whose provider cannot be built', async () => {
-    gateMock.mockReturnValue({ readest: false, backends: ['webdav', 'gdrive'], paused: false });
+    gateMock.mockReturnValue({ readest: false, backends: ['webdav', 's3'], paused: false });
     createProviderMock.mockImplementation(async (kind: string) =>
       kind === 'webdav' ? null : { rootPath: '/' },
     );
-    expect(await ids()).toEqual(['gdrive']);
+    expect(await ids()).toEqual(['s3']);
   });
 
   test('returns none while backends are paused', async () => {
@@ -122,9 +126,9 @@ describe('hasBookDataDestination', () => {
 
   test('counts an enabled, unpaused backend without building its provider', () => {
     signIn();
-    gateMock.mockReturnValue({ readest: false, backends: ['gdrive'], paused: false });
+    gateMock.mockReturnValue({ readest: false, backends: ['s3'], paused: false });
     expect(hasBookDataDestination('h')).toBe(true);
-    gateMock.mockReturnValue({ readest: false, backends: ['gdrive'], paused: true });
+    gateMock.mockReturnValue({ readest: false, backends: ['s3'], paused: true });
     expect(hasBookDataDestination('h')).toBe(false);
     expect(createProviderMock).not.toHaveBeenCalled();
   });

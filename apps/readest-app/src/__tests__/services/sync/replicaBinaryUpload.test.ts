@@ -14,6 +14,10 @@ vi.mock('@/utils/access', () => ({
   getAccessToken: vi.fn().mockResolvedValue('mock-token'),
 }));
 
+vi.mock('@/utils/supabase', () => ({
+  isSelfHostedServerConfigured: vi.fn(() => true),
+}));
+
 import { transferManager } from '@/services/transferManager';
 import { getAccessToken } from '@/utils/access';
 import {

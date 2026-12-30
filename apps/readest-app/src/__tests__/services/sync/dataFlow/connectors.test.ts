@@ -15,13 +15,17 @@ import { fetchWithAuth } from '@/utils/fetch';
 
 vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }));
 vi.mock('@/utils/fetch', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/utils/supabase', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/supabase')>()),
+  isSelfHostedServerConfigured: () => h.selfHosted,
+}));
 vi.mock('@/services/environment', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/environment')>()),
   isTauriAppPlatform: () => h.tauri,
   isWebAppPlatform: () => h.web,
 }));
 
-const h = vi.hoisted(() => ({ tauri: false, web: false }));
+const h = vi.hoisted(() => ({ tauri: false, web: false, selfHosted: false }));
 
 const context = (overrides: Partial<ConnectorContext> = {}): ConnectorContext => ({
   settings: {} as SystemSettings,
@@ -39,7 +43,12 @@ const byId = (ctx: ConnectorContext, id: string) =>
   getFlowConnectors(ctx).find((connector) => connector.id === id);
 
 describe('getFlowConnectors', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    h.tauri = false;
+    h.web = false;
+    h.selfHosted = false;
+  });
 
   it('leaves out everything that is not set up', () => {
     expect(getFlowConnectors(context()).filter((c) => c.id !== 'localsend')).toEqual([]);
@@ -102,27 +111,20 @@ describe('getFlowConnectors', () => {
     });
   });
 
-  it('shows exporters only as sinks', () => {
+  it('shows NeoDB as a sink for progress and notes once connected', () => {
     const ctx = context({
       settings: settings({
-        readwise: { enabled: true, accessToken: 't' },
-        notion: { enabled: true, accessToken: 't', databaseId: 'd' },
+        neodb: { enabled: true, accessToken: 't', serverUrl: 'https://neodb.social' },
       }),
     });
 
-    expect(byId(ctx, 'readwise')).toMatchObject({ sources: [], sinks: ['notes'] });
-    expect(byId(ctx, 'notion')).toMatchObject({ sources: [], sinks: ['notes'] });
-  });
-
-  it('shows progress coming in from Hardcover, which a manual pull brings (#8725)', () => {
-    const ctx = context({
-      settings: settings({ hardcover: { enabled: true, accessToken: 't' } }),
-    });
-
-    expect(byId(ctx, 'hardcover')).toMatchObject({
-      sources: ['progress'],
-      sinks: ['progress', 'notes'],
-    });
+    expect(byId(ctx, 'neodb')).toMatchObject({ sources: [], sinks: ['progress', 'notes'] });
+    expect(
+      byId(
+        context({ settings: settings({ neodb: { enabled: true, accessToken: '' } }) }),
+        'neodb',
+      ),
+    ).toBeUndefined();
   });
 
   it('shows Obsidian as a place notes go, once it has a folder', () => {
@@ -183,11 +185,6 @@ describe('getFlowConnectors', () => {
     expect(readFlowState().checks.bookorbit).toMatchObject({ ok: true });
   });
 
-  it('needs a Notion target as well as a token', () => {
-    const ctx = context({ settings: settings({ notion: { enabled: true, accessToken: 't' } }) });
-    expect(byId(ctx, 'notion')).toBeUndefined();
-  });
-
   it('drops the data kinds BookOrbit is told not to sync', () => {
     const ctx = context({
       settings: settings({
@@ -220,15 +217,27 @@ describe('getFlowConnectors', () => {
     expect(byId(ctx, 'bookorbit')).toBeUndefined();
   });
 
-  it('shows what a file backend is set to carry', () => {
+  it('shows what each kept file sync backend (local, webdav, s3, ftp) is set to carry', () => {
     const ctx = context({
-      plan: 'pro',
+      plan: 'free',
       settings: settings({
+        localFolder: { enabled: true, syncNotes: true, syncBooks: false, strategy: 'silent' },
         webdav: { enabled: true, syncNotes: false, syncBooks: true, strategy: 'send' },
+        s3: { enabled: true, syncProgress: true, syncNotes: true, syncBooks: true },
+        ftp: { enabled: true, syncProgress: false, syncNotes: true, strategy: 'receive' },
       }),
     });
 
+    expect(byId(ctx, 'local')).toMatchObject({
+      sources: ['progress', 'notes'],
+      sinks: ['progress', 'notes'],
+    });
     expect(byId(ctx, 'webdav')).toMatchObject({ sources: [], sinks: ['progress', 'books'] });
+    expect(byId(ctx, 's3')).toMatchObject({
+      sources: ['progress', 'notes', 'books'],
+      sinks: ['progress', 'notes', 'books'],
+    });
+    expect(byId(ctx, 'ftp')).toMatchObject({ sources: ['notes'], sinks: [] });
   });
 
   it('shows Audiobookshelf for a usable server, as a book and progress source', () => {
@@ -264,7 +273,11 @@ describe('getFlowConnectors', () => {
     expect(connector).toMatchObject({ sources: ['books'], sinks: ['books'] });
   });
 
-  it('shows Send to Readest only when this device drains the inbox', () => {
+  it('shows Send to Readest only when a self-hosted server is configured and inbox drain is enabled', () => {
+    // Hidden by default in offline-first mode even if signedIn is true
+    expect(byId(context({ signedIn: true }), 'send')).toBeUndefined();
+
+    h.selfHosted = true;
     expect(byId(context({ signedIn: true }), 'send')).toMatchObject({ sources: ['books'] });
 
     localStorage.setItem('readest-send-drain-enabled', 'false');
@@ -275,7 +288,10 @@ describe('getFlowConnectors', () => {
 describe('Send to Readest connection check', () => {
   const sendConnector = () => byId(context({ signedIn: true }), 'send')!;
 
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    h.selfHosted = true;
+  });
 
   it('reads the inbox and never claims from it', async () => {
     vi.mocked(fetchWithAuth).mockResolvedValue({ ok: true } as Response);

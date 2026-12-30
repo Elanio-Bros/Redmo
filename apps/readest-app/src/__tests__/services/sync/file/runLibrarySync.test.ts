@@ -109,7 +109,7 @@ const multiProviderSettings = {
     rootPath: '/',
     syncBooks: true,
   },
-  googleDrive: { enabled: true, syncBooks: true },
+  s3: { enabled: true, syncBooks: true },
 } as unknown as SystemSettings;
 
 describe('runFileLibrarySyncPass', () => {
@@ -208,29 +208,23 @@ describe('runFileLibrarySyncPass', () => {
     expect(useFileSyncStore.getState().lastErrorByKind.s3).toBeNull();
   });
 
-  test('syncs custom fonts on every backend after its library pass (#7793)', async () => {
+  test('passes syncFonts category flag to DeviceScopedSyncEngine for each backend', async () => {
     await runFileLibrarySyncPass(envConfig, translationFn);
-    expect(syncFonts).toHaveBeenCalledTimes(2);
-    expect(syncFonts.mock.calls.map((call) => (call as unknown[])[2])).toEqual([
-      'silent',
-      'silent',
-    ]);
+    expect(syncLibrary).toHaveBeenCalledTimes(2);
+    expect(
+      syncLibrary.mock.calls.map((call) => (call[1] as { categories: { syncFonts: boolean } }).categories.syncFonts),
+    ).toEqual([true, true]);
   });
 
-  test('a failed font pass leaves the library result alone', async () => {
-    syncFonts.mockRejectedValueOnce(new Error('font upload failed'));
-    const result = await runFileLibrarySyncPass(envConfig, translationFn);
-    expect(result?.booksSynced).toBe(2);
-    expect(useFileSyncStore.getState().lastErrorByKind.webdav).toBeNull();
-  });
-
-  test('skips custom font sync on a backend whose syncFonts is false', async () => {
+  test('passes syncFonts: false to DeviceScopedSyncEngine on a backend whose syncFonts is false', async () => {
     useSettingsStore.getState().setSettings({
       ...multiProviderSettings,
       webdav: { ...multiProviderSettings.webdav, syncFonts: false },
     } as SystemSettings);
     await runFileLibrarySyncPass(envConfig, translationFn);
-    expect(syncFonts).toHaveBeenCalledTimes(1);
+    expect(
+      syncLibrary.mock.calls.map((call) => (call[1] as { categories: { syncFonts: boolean } }).categories.syncFonts),
+    ).toEqual([false, true]);
   });
 
   test('returns null when every backend fails', async () => {
@@ -366,7 +360,7 @@ describe('runFileFontDownload', () => {
     useSettingsStore.getState().setSettings({
       ...multiProviderSettings,
       webdav: { ...multiProviderSettings.webdav, syncFonts: false },
-      googleDrive: { ...multiProviderSettings.googleDrive, syncFonts: false },
+      s3: { ...multiProviderSettings.s3, syncFonts: false },
     } as SystemSettings);
     expect(await runFileFontDownload(envConfig, font)).toBe(false);
     expect(downloadFont).not.toHaveBeenCalled();
@@ -419,6 +413,9 @@ describe('runFileLibrarySyncPass data flow', () => {
     useLibraryStore.setState({ library: [], libraryLoaded: true });
     useFileSyncStore.setState({ byKind: {}, activeKind: null, lastErrorByKind: {} });
     syncLibrary.mockReset().mockResolvedValue(syncResult());
+    pushBookFile.mockReset().mockResolvedValue({ uploaded: true });
+    pushBookCover.mockReset().mockResolvedValue({ uploaded: true });
+    downloadBookFile.mockReset().mockResolvedValue(true);
   };
 
   beforeEach(() => localStorage.clear());

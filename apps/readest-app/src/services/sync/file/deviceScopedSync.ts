@@ -43,6 +43,7 @@ import {
   buildDeviceVocabularyPath,
   buildDevicesDirPath,
   buildLibraryPath,
+  deviceManifestPath,
 } from './layout';
 import {
   configChanged,
@@ -160,6 +161,134 @@ export interface DeviceDictionariesEnvelope {
   updatedAt: number;
 }
 
+export interface DeviceSyncManifest {
+  version: 1;
+  deviceId: string;
+  updatedAt: number;
+  /** Maps each bookHash to its latest config/notes updatedAt timestamp. */
+  books: Record<string, number>;
+}
+
+const PEER_MANIFEST_STORAGE_PREFIX = 'fork-sync-peer-manifests:';
+
+/**
+ * In-memory mirror of last-seen peer manifest timestamps, keyed by
+ * `backendId -> scopeKey (root::deviceId) -> peerId -> bookHash -> timestamp`.
+ * Backed by `localStorage` under `fork-sync-peer-manifests:<backend>` when available.
+ */
+const peerManifestMemoryCache = new Map<
+  string,
+  Record<string, Record<string, Record<string, number>>>
+>();
+
+const readBackendManifestStore = (
+  backendKey: string,
+): Record<string, Record<string, Record<string, number>>> => {
+  const inMem = peerManifestMemoryCache.get(backendKey);
+  if (inMem) return inMem;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(`${PEER_MANIFEST_STORAGE_PREFIX}${backendKey}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<
+          string,
+          Record<string, Record<string, number>>
+        >;
+        if (parsed && typeof parsed === 'object') {
+          peerManifestMemoryCache.set(backendKey, parsed);
+          return parsed;
+        }
+      }
+    }
+  } catch {
+    // Ignore storage errors (SSR / restricted environments)
+  }
+  const empty: Record<string, Record<string, Record<string, number>>> = {};
+  peerManifestMemoryCache.set(backendKey, empty);
+  return empty;
+};
+
+const loadLastSeenPeerManifests = (
+  backendKey: string,
+  scopeKey: string,
+): Record<string, Record<string, number>> => {
+  const store = readBackendManifestStore(backendKey);
+  const scoped = store[scopeKey];
+  if (!scoped) return {};
+  const clone: Record<string, Record<string, number>> = {};
+  for (const [peerId, books] of Object.entries(scoped)) {
+    clone[peerId] = { ...books };
+  }
+  return clone;
+};
+
+const saveLastSeenPeerManifests = (
+  backendKey: string,
+  scopeKey: string,
+  seen: Record<string, Record<string, number>>,
+): void => {
+  const store = readBackendManifestStore(backendKey);
+  store[scopeKey] = seen;
+  peerManifestMemoryCache.set(backendKey, store);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(
+        `${PEER_MANIFEST_STORAGE_PREFIX}${backendKey}`,
+        JSON.stringify(store),
+      );
+    }
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+export const clearPeerManifestCache = (backendKey?: string): void => {
+  if (backendKey) {
+    peerManifestMemoryCache.delete(backendKey);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(`${PEER_MANIFEST_STORAGE_PREFIX}${backendKey}`);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return;
+  }
+  for (const key of Array.from(peerManifestMemoryCache.keys())) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(`${PEER_MANIFEST_STORAGE_PREFIX}${key}`);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  peerManifestMemoryCache.clear();
+};
+
+const computeBookConfigVersion = (config: BookConfig): number => {
+  let latest = config.updatedAt ?? 0;
+  for (const note of config.booknotes ?? []) {
+    if ((note.updatedAt ?? 0) > latest) latest = note.updatedAt ?? 0;
+    if ((note.deletedAt ?? 0) > latest) latest = note.deletedAt ?? 0;
+  }
+  return latest;
+};
+
+const parseDeviceSyncManifest = (raw: string | null): DeviceSyncManifest | null => {
+  const parsed = safeParseJson<DeviceSyncManifest>(raw);
+  if (
+    !parsed ||
+    parsed.version !== 1 ||
+    typeof parsed.deviceId !== 'string' ||
+    !parsed.books ||
+    typeof parsed.books !== 'object'
+  ) {
+    return null;
+  }
+  return parsed;
+};
+
 // ── Local adapter abstraction (testable in-memory + wired to AppService) ─────
 
 export interface DeviceScopedLocalAdapter {
@@ -197,6 +326,10 @@ export interface DeviceScopedSyncOptions {
   strategy?: SyncStrategy;
   categories: DeviceSyncCategories;
   concurrency?: number;
+  /** When true, bypasses incremental manifest short-circuiting and reads every peer book file. */
+  fullSync?: boolean;
+  /** Stable backend identifier (e.g. 'webdav', 's3', 'ftp', 'local') for local manifest caching. */
+  backendId?: string;
   onProgress?: (info: {
     book: Book;
     index: number;
@@ -374,6 +507,24 @@ export const pushDeviceBookConfig = async (
     syncNotes: opts.syncNotes ?? true,
   });
   await writeJson(provider, buildDeviceBookPath(provider.rootPath, deviceId, book.hash), payload);
+
+  // Best-effort update of this device's incremental manifest so peers notice reader pushes.
+  try {
+    const manifestPath = deviceManifestPath(provider.rootPath, deviceId);
+    const existing = parseDeviceSyncManifest(await provider.readText(manifestPath));
+    const nextManifest: DeviceSyncManifest = {
+      version: 1,
+      deviceId,
+      updatedAt: Date.now(),
+      books: {
+        ...(existing?.books ?? {}),
+        [book.hash]: computeBookConfigVersion(config),
+      },
+    };
+    await writeJson(provider, manifestPath, nextManifest);
+  } catch {
+    // Non-fatal: peers fall back cleanly when manifest is absent or stale.
+  }
 };
 
 /**
@@ -505,10 +656,14 @@ export class DeviceScopedSyncEngine {
       strategy = 'silent',
       categories,
       concurrency = 4,
+      fullSync = false,
+      backendId,
       onProgress,
     } = options;
     const root = this.provider.rootPath;
     const { localStore } = this.adapter;
+    const backendKey = backendId || 'default';
+    const manifestScopeKey = `${root}::${deviceId}`;
 
     const result: DeviceScopedSyncResult = {
       totalBooks: localBooks.filter((b) => !b.deletedAt).length,
@@ -617,6 +772,33 @@ export class DeviceScopedSyncEngine {
     const totalWork = liveBooks.length;
     let completedWork = 0;
 
+    // Incremental manifest optimization: fetch each peer's `manifest.json` once
+    // before the per-book loop so unchanged books skip `readText(deviceBookPath)`.
+    const peerManifests = new Map<string, DeviceSyncManifest>();
+    const lastSeenByPeer = wantsConfigSync
+      ? loadLastSeenPeerManifests(backendKey, manifestScopeKey)
+      : {};
+    const nextSeenByPeer: Record<string, Record<string, number>> = {};
+    for (const [peerId, books] of Object.entries(lastSeenByPeer)) {
+      nextSeenByPeer[peerId] = { ...books };
+    }
+
+    if (wantsConfigSync && !fullSync) {
+      for (const peerId of peerIds) {
+        try {
+          const rawManifest = await this.provider.readText(deviceManifestPath(root, peerId));
+          const parsed = parseDeviceSyncManifest(rawManifest);
+          if (parsed) {
+            peerManifests.set(peerId, parsed);
+          }
+        } catch {
+          // Peer has no readable manifest yet — fall back to reading book files directly.
+        }
+      }
+    }
+
+    const myManifestBooks: Record<string, number> = {};
+
     await runWithConcurrency(liveBooks, concurrency, async (book) => {
       const idx = completedWork++;
 
@@ -630,8 +812,24 @@ export class DeviceScopedSyncEngine {
           let workingConfig = localConfig;
           let workingNotes: BookNote[] = localConfig.booknotes ?? [];
           let foundPeerConfig = false;
+          const pendingSeenUpdates: Array<{ peerId: string; ts: number }> = [];
 
           for (const peerId of peerIds) {
+            const peerManifest = !fullSync ? peerManifests.get(peerId) : undefined;
+            const manifestTs = peerManifest?.books[book.hash];
+            const lastAppliedTs = lastSeenByPeer[peerId]?.[book.hash];
+
+            if (
+              peerManifest &&
+              typeof manifestTs === 'number' &&
+              typeof lastAppliedTs === 'number' &&
+              manifestTs === lastAppliedTs
+            ) {
+              // Peer manifest confirms this book has not changed since we last applied it.
+              foundPeerConfig = true;
+              continue;
+            }
+
             const raw = await this.provider.readText(buildDeviceBookPath(root, peerId, book.hash));
             const remote = parseRemotePayload(raw);
             if (!remote) continue;
@@ -642,6 +840,9 @@ export class DeviceScopedSyncEngine {
             });
             workingConfig = merged.config;
             workingNotes = merged.notes;
+            if (typeof manifestTs === 'number') {
+              pendingSeenUpdates.push({ peerId, ts: manifestTs });
+            }
           }
 
           // Legacy fallback: `<base>/books/<hash>/config.json` (read-only)
@@ -668,6 +869,12 @@ export class DeviceScopedSyncEngine {
             touchedHashes.add(book.hash);
           }
 
+          // Record applied peer manifest timestamps only after local save succeeds.
+          for (const { peerId, ts } of pendingSeenUpdates) {
+            if (!nextSeenByPeer[peerId]) nextSeenByPeer[peerId] = {};
+            nextSeenByPeer[peerId][book.hash] = ts;
+          }
+
           if (strategy !== 'receive') {
             onProgress?.({ book, index: idx, total: totalWork, action: 'uploading' });
             const payload = buildCategoryFilteredPayload(book, workingConfig, deviceId, {
@@ -679,6 +886,7 @@ export class DeviceScopedSyncEngine {
               buildDeviceBookPath(root, deviceId, book.hash),
               payload,
             );
+            myManifestBooks[book.hash] = computeBookConfigVersion(workingConfig);
             result.configsUploaded += 1;
             touchedHashes.add(book.hash);
           }
@@ -782,6 +990,25 @@ export class DeviceScopedSyncEngine {
 
     if (newlyUploadedHashes.length > 0) {
       await localStore.markBooksUploaded(newlyUploadedHashes, Date.now());
+    }
+
+    if (wantsConfigSync && peerIds.length > 0 && strategy !== 'send') {
+      saveLastSeenPeerManifests(backendKey, manifestScopeKey, nextSeenByPeer);
+    }
+
+    // Write THIS device's incremental manifest.json after pushing per-book configs.
+    if (strategy !== 'receive' && wantsConfigSync) {
+      try {
+        const myManifest: DeviceSyncManifest = {
+          version: 1,
+          deviceId,
+          updatedAt: Date.now(),
+          books: myManifestBooks,
+        };
+        await writeJson(this.provider, deviceManifestPath(root, deviceId), myManifest);
+      } catch (e) {
+        console.warn('[deviceSync] manifest write failed', e);
+      }
     }
 
     // Write THIS device's consolidated library.json (never touching peer files).

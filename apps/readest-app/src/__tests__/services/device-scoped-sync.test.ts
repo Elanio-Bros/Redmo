@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect } from 'vitest';
 import type { Book, BookConfig, BookNote } from '@/types/book';
 import type { BookshelfState, BookshelfReplicaRow } from '@/types/bookshelf';
 import { createBookshelf } from '@/services/bookshelves/definitions';
@@ -12,6 +12,7 @@ import {
 } from '@/services/sync/file/provider';
 import type { LocalStore } from '@/services/sync/file/localStore';
 import {
+  clearPeerManifestCache,
   DEFAULT_DEVICE_SYNC_CATEGORIES,
   DeviceScopedSyncEngine,
   resolveSyncCategories,
@@ -20,7 +21,9 @@ import {
 import {
   buildBlobBookFilePath,
   buildBookConfigPath,
+  buildDeviceBookPath,
   buildLibraryPath,
+  deviceManifestPath,
 } from '@/services/sync/file/layout';
 
 /**
@@ -32,6 +35,7 @@ class MemoryFileSyncProvider implements FileSyncProvider {
   private textFiles = new Map<string, string>();
   private binaryFiles = new Map<string, ArrayBuffer>();
   public writeLog: string[] = [];
+  public readLog: string[] = [];
 
   constructor(rootPath = '/') {
     this.rootPath = rootPath;
@@ -43,7 +47,9 @@ class MemoryFileSyncProvider implements FileSyncProvider {
   }
 
   async readText(path: string): Promise<string | null> {
-    return this.textFiles.get(this.norm(path)) ?? null;
+    const key = this.norm(path);
+    this.readLog.push(key);
+    return this.textFiles.get(key) ?? null;
   }
 
   async readBinary(path: string): Promise<ArrayBuffer | null> {
@@ -125,6 +131,10 @@ class MemoryFileSyncProvider implements FileSyncProvider {
 
   clearWriteLog() {
     this.writeLog = [];
+  }
+
+  clearReadLog() {
+    this.readLog = [];
   }
 }
 
@@ -295,6 +305,10 @@ const makeVocab = (id: string, word: string, modifiedAt: number): VocabularyEntr
 });
 
 describe('DeviceScopedSyncEngine', () => {
+  beforeEach(() => {
+    clearPeerManifestCache();
+  });
+
   it('merges 2 devices offline edits cleanly with ZERO writes to peer device namespaces', async () => {
     const provider = new MemoryFileSyncProvider('/sync');
 
@@ -602,5 +616,97 @@ describe('DeviceScopedSyncEngine', () => {
     // Legacy root library.json was NEVER overwritten
     expect(provider.writeLog).not.toContain(buildLibraryPath('/'));
     expect(provider.writeLog).toContain('/Readest/devices/device-a/library.json');
+  });
+
+  it('skips redundant peer books/<hash>.json reads on incremental sync when manifest.json is unchanged', async () => {
+    const provider = new MemoryFileSyncProvider('/sync');
+
+    const book1 = makeBook({ hash: 'inc-1', title: 'Book One', updatedAt: 2000 });
+    const book2 = makeBook({ hash: 'inc-2', title: 'Book Two', updatedAt: 2000 });
+
+    const devA = createFakeDevice({
+      books: [book1, book2],
+      configs: new Map([
+        ['inc-1', { location: 'cfi-a1', progress: [10, 100], updatedAt: 2000, booknotes: [] }],
+        ['inc-2', { location: 'cfi-a2', progress: [20, 100], updatedAt: 2500, booknotes: [] }],
+      ]),
+    });
+
+    const devB = createFakeDevice({
+      books: [book1, book2],
+      configs: new Map([
+        ['inc-1', { location: 'cfi-b1', progress: [5, 100], updatedAt: 1000, booknotes: [] }],
+        ['inc-2', { location: 'cfi-b2', progress: [5, 100], updatedAt: 1000, booknotes: [] }],
+      ]),
+    });
+
+    const engineA = new DeviceScopedSyncEngine(provider, devA.adapter);
+    const engineB = new DeviceScopedSyncEngine(provider, devB.adapter);
+
+    // 1. Device A pushes both books + writes its manifest.json
+    await engineA.sync(devA.state.books, {
+      deviceId: 'device-a',
+      backendId: 'webdav',
+      categories: DEFAULT_DEVICE_SYNC_CATEGORIES,
+    });
+    expect(provider.writeLog).toContain(deviceManifestPath('/sync', 'device-a'));
+
+    // 2. Device B performs first sync — reads Device A's manifest AND both book files
+    provider.clearReadLog();
+    await engineB.sync(devB.state.books, {
+      deviceId: 'device-b',
+      backendId: 'webdav',
+      categories: DEFAULT_DEVICE_SYNC_CATEGORIES,
+    });
+    expect(provider.readLog).toContain(deviceManifestPath('/sync', 'device-a'));
+    expect(provider.readLog).toContain(buildDeviceBookPath('/sync', 'device-a', 'inc-1'));
+    expect(provider.readLog).toContain(buildDeviceBookPath('/sync', 'device-a', 'inc-2'));
+    expect(devB.state.configs.get('inc-1')?.location).toBe('cfi-a1');
+    expect(devB.state.configs.get('inc-2')?.location).toBe('cfi-a2');
+
+    // 3. Second incremental sync on Device B with NO peer changes — MUST skip both peer book files!
+    provider.clearReadLog();
+    await engineB.sync(devB.state.books, {
+      deviceId: 'device-b',
+      backendId: 'webdav',
+      categories: DEFAULT_DEVICE_SYNC_CATEGORIES,
+    });
+    expect(provider.readLog).toContain(deviceManifestPath('/sync', 'device-a'));
+    expect(provider.readLog).not.toContain(buildDeviceBookPath('/sync', 'device-a', 'inc-1'));
+    expect(provider.readLog).not.toContain(buildDeviceBookPath('/sync', 'device-a', 'inc-2'));
+
+    // 4. Device A updates ONLY inc-1 and syncs -> Device B's next incremental sync reads ONLY inc-1
+    devA.state.configs.set('inc-1', {
+      location: 'cfi-a1-v2',
+      progress: [50, 100],
+      updatedAt: 4000,
+      booknotes: [],
+    });
+    await engineA.sync(devA.state.books, {
+      deviceId: 'device-a',
+      backendId: 'webdav',
+      categories: DEFAULT_DEVICE_SYNC_CATEGORIES,
+    });
+
+    provider.clearReadLog();
+    await engineB.sync(devB.state.books, {
+      deviceId: 'device-b',
+      backendId: 'webdav',
+      categories: DEFAULT_DEVICE_SYNC_CATEGORIES,
+    });
+    expect(provider.readLog).toContain(buildDeviceBookPath('/sync', 'device-a', 'inc-1'));
+    expect(provider.readLog).not.toContain(buildDeviceBookPath('/sync', 'device-a', 'inc-2'));
+    expect(devB.state.configs.get('inc-1')?.location).toBe('cfi-a1-v2');
+
+    // 5. fullSync: true bypasses manifest short-circuiting and reads every peer book file
+    provider.clearReadLog();
+    await engineB.sync(devB.state.books, {
+      deviceId: 'device-b',
+      backendId: 'webdav',
+      fullSync: true,
+      categories: DEFAULT_DEVICE_SYNC_CATEGORIES,
+    });
+    expect(provider.readLog).toContain(buildDeviceBookPath('/sync', 'device-a', 'inc-1'));
+    expect(provider.readLog).toContain(buildDeviceBookPath('/sync', 'device-a', 'inc-2'));
   });
 });

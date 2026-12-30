@@ -255,6 +255,115 @@ interface TarIndexEntry {
 
 const TAR_BLOCK_SIZE = 512;
 const utf8Decoder = new TextDecoder('utf-8');
+const COMIC_PREFETCH_AHEAD = 2;
+const COMIC_PREFETCH_CONCURRENCY = 2;
+const COMIC_LRU_CAPACITY = 6;
+
+interface ComicPagePrefetcher {
+  get: (name: string, type?: string) => Promise<Blob>;
+}
+
+/**
+ * In-memory LRU cache + best-effort next-2-pages background prefetcher with
+ * in-flight promise deduplication for comic archives (CBR/CB7/CBT).
+ */
+function createComicPagePrefetcher(
+  sortedImageNames: string[],
+  fetchBlob: (name: string) => Promise<Blob>,
+  options?: {
+    capacity?: number;
+    prefetchAhead?: number;
+    maxConcurrency?: number;
+  },
+): ComicPagePrefetcher {
+  const capacity = options?.capacity ?? COMIC_LRU_CAPACITY;
+  const prefetchAhead = options?.prefetchAhead ?? COMIC_PREFETCH_AHEAD;
+  const maxConcurrency = options?.maxConcurrency ?? COMIC_PREFETCH_CONCURRENCY;
+
+  const indexByName = new Map<string, number>();
+  for (let i = 0; i < sortedImageNames.length; i++) {
+    indexByName.set(sortedImageNames[i]!, i);
+  }
+
+  const lru = new Map<string, Blob>();
+  const inflight = new Map<string, Promise<Blob>>();
+  const queue: string[] = [];
+  let activePrefetches = 0;
+
+  const putCache = (name: string, blob: Blob) => {
+    if (lru.has(name)) {
+      lru.delete(name);
+    }
+    lru.set(name, blob);
+    while (lru.size > capacity) {
+      const oldest = lru.keys().next().value;
+      if (oldest === undefined) break;
+      lru.delete(oldest);
+    }
+  };
+
+  const fetchOrJoin = (name: string): Promise<Blob> => {
+    const cached = lru.get(name);
+    if (cached) {
+      putCache(name, cached);
+      return Promise.resolve(cached);
+    }
+    const existing = inflight.get(name);
+    if (existing) return existing;
+
+    const promise = fetchBlob(name)
+      .then((blob) => {
+        putCache(name, blob);
+        return blob;
+      })
+      .finally(() => {
+        if (inflight.get(name) === promise) {
+          inflight.delete(name);
+        }
+      });
+    inflight.set(name, promise);
+    return promise;
+  };
+
+  const drainQueue = () => {
+    while (activePrefetches < maxConcurrency && queue.length > 0) {
+      const nextName = queue.shift()!;
+      if (lru.has(nextName) || inflight.has(nextName)) continue;
+      activePrefetches += 1;
+      void fetchOrJoin(nextName)
+        .catch(() => {
+          // Best-effort background prefetch — never surface unhandled rejections.
+        })
+        .finally(() => {
+          activePrefetches -= 1;
+          drainQueue();
+        });
+    }
+  };
+
+  const schedulePrefetch = (currentName: string) => {
+    const idx = indexByName.get(currentName);
+    if (idx === undefined) return;
+    for (let offset = 1; offset <= prefetchAhead; offset++) {
+      const nextName = sortedImageNames[idx + offset];
+      if (!nextName) break;
+      if (lru.has(nextName) || inflight.has(nextName) || queue.includes(nextName)) continue;
+      queue.push(nextName);
+    }
+    drainQueue();
+  };
+
+  const get = async (name: string, type?: string): Promise<Blob> => {
+    const blob = await fetchOrJoin(name);
+    schedulePrefetch(name);
+    if (type && blob.type !== type) {
+      return new Blob([blob], { type });
+    }
+    return blob;
+  };
+
+  return { get };
+}
 
 function isZeroBlock(block: Uint8Array): boolean {
   for (let i = 0; i < block.length; i++) {
@@ -419,9 +528,20 @@ export async function makeTarLoader(file: File): Promise<ComicArchiveLoader> {
     uncompressedSize: e.size,
   }));
 
+  const sortedImageNames = sortComicEntryNames(indexed.map((e) => e.filename));
+  const prefetcher = createComicPagePrefetcher(sortedImageNames, async (filename) => {
+    const entry = map.get(filename)!;
+    const mime = inferComicEntryMime(entry.filename);
+    const bytes = await file.slice(entry.dataOffset, entry.dataOffset + entry.size).arrayBuffer();
+    return new Blob([bytes], { type: mime });
+  });
+
   const loadBlob = async (name: string, type?: string): Promise<Blob | null> => {
     const entry = getEntry(name);
     if (!entry) return null;
+    if (isComicImageEntry(entry.filename)) {
+      return prefetcher.get(entry.filename, type);
+    }
     const mime = inferComicEntryMime(entry.filename, type);
     return file.slice(entry.dataOffset, entry.dataOffset + entry.size, mime);
   };
@@ -543,9 +663,19 @@ export async function makeNativeComicArchiveLoader(
     return promise;
   };
 
+  const sortedImageNames = sortComicEntryNames(entries.map((e) => e.filename));
+  const prefetcher = createComicPagePrefetcher(sortedImageNames, async (normalizedName) => {
+    const bytes = await extractBytes(normalizedName);
+    const mime = inferComicEntryMime(normalizedName);
+    return new Blob([bytes as BlobPart], { type: mime });
+  });
+
   const loadBlob = async (name: string, type?: string): Promise<Blob | null> => {
     const resolved = resolveName(name);
     if (!resolved) return null;
+    if (isComicImageEntry(resolved)) {
+      return prefetcher.get(resolved, type);
+    }
     const bytes = await extractBytes(resolved);
     const mime = inferComicEntryMime(resolved, type);
     return new Blob([bytes as BlobPart], { type: mime });

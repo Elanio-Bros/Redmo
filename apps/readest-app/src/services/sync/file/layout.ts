@@ -70,6 +70,7 @@ export const SYNC_FONTS_DIR = 'fonts';
 export const SYNC_DEVICES_DIR = 'devices';
 export const SYNC_BLOBS_DIR = 'blobs';
 export const SYNC_COVERS_DIR = 'covers';
+export const SYNC_MANIFEST_FILE = 'manifest.json';
 export const SYNC_BOOKSHELVES_FILE = 'bookshelves.json';
 export const SYNC_SETTINGS_FILE = 'settings.json';
 export const SYNC_VOCABULARY_FILE = 'vocabulary.json';
@@ -166,6 +167,13 @@ export const buildDeviceDirPath = (rootPath: string, deviceId: string): string =
 /** Absolute path of a device's library index (`devices/<deviceId>/library.json`). */
 export const buildDeviceLibraryPath = (rootPath: string, deviceId: string): string =>
   join(buildDeviceDirPath(rootPath, deviceId), SYNC_LIBRARY_FILE);
+
+/** Absolute path of a device's incremental sync manifest (`devices/<deviceId>/manifest.json`). */
+export const deviceManifestPath = (rootPath: string, deviceId: string): string =>
+  join(buildDeviceDirPath(rootPath, deviceId), SYNC_MANIFEST_FILE);
+
+/** Alias of {@link deviceManifestPath} matching the `buildDevice*Path` naming convention. */
+export const buildDeviceManifestPath = deviceManifestPath;
 
 /** Absolute path of a device's per-book state directory (`devices/<deviceId>/books`). */
 export const buildDeviceBooksDirPath = (rootPath: string, deviceId: string): string =>

@@ -141,6 +141,7 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
         strategy,
         categories,
         deviceId: deviceId as string,
+        backendId: kind,
         onProgress: ({ book, index, total, action }) => {
           const actionStr = action === 'downloading' ? _('Downloading') : _('Uploading');
           updateProgress(

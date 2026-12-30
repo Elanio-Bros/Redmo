@@ -133,6 +133,7 @@ const syncOneBackend = async (
       categories,
       concurrency: 6,
       deviceId,
+      backendId: kind,
       onProgress: ({ index, total, action }) => {
         const label = action === 'downloading' ? _('Downloading') : _('Uploading');
         useFileSyncStore
