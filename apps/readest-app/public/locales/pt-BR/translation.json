@@ -3741,5 +3741,9 @@
   "Transfers synchronization files to the new folder and removes them from the old folder.": "Transfere os arquivos de sincronização para a nova pasta e os remove da pasta antiga.",
   "Duplicates synchronization files to the new folder and keeps the old folder intact.": "Duplica os arquivos de sincronização para a nova pasta e mantém a pasta antiga intacta.",
   "Switches to the new folder without moving or copying any files.": "Apenas troca para a nova pasta sem mover nem copiar nenhum arquivo.",
-  "Applying...": "Aplicando..."
+  "Applying...": "Aplicando...",
+  "Send and receive supported files locally over your Wi-Fi/LAN network between nearby devices.": "Envie e receba arquivos suportados localmente pela sua rede Wi-Fi/LAN entre dispositivos próximos.",
+  "Receive supported files locally while the app is open": "Receber arquivos suportados localmente enquanto o aplicativo estiver aberto",
+  "Incoming files are added to your library after you accept each transfer request.": "Os arquivos recebidos são adicionados à sua biblioteca depois que você aceita cada transferência.",
+  "All formats supported by the app are accepted; unsupported file types are declined automatically.": "Todos os formatos suportados pelo aplicativo são aceitos; outros tipos de arquivo são recusados automaticamente."
 }

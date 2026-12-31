@@ -91,7 +91,7 @@ const LocalSendForm: React.FC<LocalSendFormProps> = ({ onBack }) => {
         parentLabel={_('Integrations')}
         currentLabel={_('Nearby BookDrop')}
         description={_(
-          'Drop books to nearby Readest devices, and to LocalSend apps, over your local network.',
+          'Send and receive supported files locally over your Wi-Fi/LAN network between nearby devices.',
         )}
         onBack={onBack}
       />
@@ -99,7 +99,7 @@ const LocalSendForm: React.FC<LocalSendFormProps> = ({ onBack }) => {
       <BoxedList>
         <SettingsSwitchRow
           label={_('Enable Nearby BookDrop')}
-          description={_('Receive books while Readest is open')}
+          description={_('Receive supported files locally while the app is open')}
           checked={enabled}
           onChange={toggleEnabled}
           data-setting-id='settings.integrations.localsend.enabled'
@@ -171,9 +171,15 @@ const LocalSendForm: React.FC<LocalSendFormProps> = ({ onBack }) => {
 
       <Tips>
         <li>
-          {_('Incoming books are added to your library after you accept each transfer request.')}
+          {_(
+            'Incoming files are added to your library after you accept each transfer request.',
+          )}
         </li>
-        <li>{_('Only book files are accepted; other file types are declined automatically.')}</li>
+        <li>
+          {_(
+            'All formats supported by the app are accepted; unsupported file types are declined automatically.',
+          )}
+        </li>
         <li>
           {_(
             'Devices disappear from the list when their screen turns off; keep the screen on to stay visible.',
