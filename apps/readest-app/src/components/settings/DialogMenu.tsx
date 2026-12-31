@@ -27,7 +27,7 @@ const DialogMenu: React.FC<DialogMenuProps> = ({
 }) => {
   const _ = useTranslation();
   const { envConfig, appService } = useEnv();
-  const { settings, setFontPanelView } = useSettingsStore();
+  const { settings, setSettings, saveSettings } = useSettingsStore();
   const { getViewSettings } = useReaderStore();
   const { getAllFonts, removeFont, saveCustomFonts } = useCustomFontStore();
   const viewSettings = getViewSettings(bookKey);
@@ -45,11 +45,6 @@ const DialogMenu: React.FC<DialogMenuProps> = ({
     setIsDropdownOpen?.(false);
   };
 
-  const handleManageCustomFont = () => {
-    setFontPanelView('custom-fonts');
-    setIsDropdownOpen?.(false);
-  };
-
   const handleClearCustomFont = async () => {
     if (settings.fontFolders?.length) await saveSysSettings(envConfig, 'fontFolders', []);
     getAllFonts().forEach((font) => {
@@ -61,32 +56,106 @@ const DialogMenu: React.FC<DialogMenuProps> = ({
     setIsDropdownOpen?.(false);
   };
 
+  const handleExportSettings = async () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      globalViewSettings: settings.globalViewSettings,
+      globalReadSettings: settings.globalReadSettings,
+      formatScrollExceptions: settings.formatScrollExceptions,
+      formatLayoutExceptions: settings.formatLayoutExceptions,
+      uiFont: settings.uiFont,
+      truncateNotes: settings.truncateNotes,
+    };
+    const filename = `readest-settings-${new Date().toISOString().slice(0, 10)}.json`;
+    const content = JSON.stringify(payload, null, 2);
+    setIsDropdownOpen?.(false);
+    if (appService?.saveFile) {
+      await appService.saveFile(filename, content, { mimeType: 'application/json' });
+      return;
+    }
+    const blob = new Blob([content], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportSettings = () => {
+    setIsDropdownOpen?.(false);
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        if (!parsed || typeof parsed !== 'object') return;
+        const current = useSettingsStore.getState().settings;
+        const next = {
+          ...current,
+          ...(parsed.globalViewSettings && typeof parsed.globalViewSettings === 'object'
+            ? {
+                globalViewSettings: {
+                  ...current.globalViewSettings,
+                  ...parsed.globalViewSettings,
+                },
+              }
+            : {}),
+          ...(parsed.globalReadSettings && typeof parsed.globalReadSettings === 'object'
+            ? {
+                globalReadSettings: {
+                  ...current.globalReadSettings,
+                  ...parsed.globalReadSettings,
+                },
+              }
+            : {}),
+          ...(parsed.formatScrollExceptions && typeof parsed.formatScrollExceptions === 'object'
+            ? { formatScrollExceptions: parsed.formatScrollExceptions }
+            : {}),
+          ...(parsed.formatLayoutExceptions && typeof parsed.formatLayoutExceptions === 'object'
+            ? { formatLayoutExceptions: parsed.formatLayoutExceptions }
+            : {}),
+          ...(typeof parsed.uiFont === 'string' ? { uiFont: parsed.uiFont } : {}),
+          ...(typeof parsed.truncateNotes === 'boolean'
+            ? { truncateNotes: parsed.truncateNotes }
+            : {}),
+        };
+        setSettings(next);
+        await saveSettings(envConfig, next);
+      } catch {
+        // Ignore invalid JSON files silently
+      }
+    };
+    input.click();
+  };
+
   return (
     <Menu className={clsx('dialog-menu dropdown-content no-triangle z-20 mt-2 shadow-2xl')}>
-      {/* Two exclusive rows rather than one "Global Settings" checkmark: the
-          checkmark named the mode but not the consequence, and the consequence
-          only lived in a `lg:tooltip` + native `title`, neither of which fires
-          on touch — so on phones and tablets nothing in the app ever said that
-          a font change here reaches every book (issue #5932). */}
-      <MenuItem
-        label={_('Apply to All Books')}
-        disabled={!bookKey}
-        toggled={isSettingsGlobal}
-        onClick={() => handleSetGlobal(true)}
-      />
-      <MenuItem
-        label={_('Apply to This Book')}
-        disabled={!bookKey}
-        toggled={!isSettingsGlobal}
-        onClick={() => handleSetGlobal(false)}
-      />
-      <MenuItem label={resetLabel || _('Reset Settings')} onClick={handleResetToDefaults} />
-      {activePanel === 'Font' && (
+      {!!bookKey && (
         <>
-          <MenuItem label={_('Clear Custom Fonts')} onClick={handleClearCustomFont} />
-          <MenuItem label={_('Manage Custom Fonts')} onClick={handleManageCustomFont} />
+          <MenuItem
+            label={_('Apply to All Books')}
+            toggled={isSettingsGlobal}
+            onClick={() => handleSetGlobal(true)}
+          />
+          <MenuItem
+            label={_('Apply to This Book')}
+            toggled={!isSettingsGlobal}
+            onClick={() => handleSetGlobal(false)}
+          />
         </>
       )}
+      <MenuItem label={resetLabel || _('Reset Settings')} onClick={handleResetToDefaults} />
+      {activePanel === 'Font' && (
+        <MenuItem label={_('Clear Custom Fonts')} onClick={handleClearCustomFont} />
+      )}
+      <MenuItem label={_('Export Settings')} onClick={handleExportSettings} />
+      <MenuItem label={_('Import Settings')} onClick={handleImportSettings} />
     </Menu>
   );
 };

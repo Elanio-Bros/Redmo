@@ -390,8 +390,22 @@ const getColorStyles = (
   isEink: boolean,
   isFootnote: boolean,
   transparentImageBackground: boolean,
+  readerBrightness = 100,
+  contrast = 100,
+  readerSaturation = 100,
+  dimImagesInDark = false,
 ) => {
   const { bg, fg, primary, isDarkMode } = themeCode;
+  const pageFilters: string[] = [];
+  if (readerBrightness !== 100) pageFilters.push(`brightness(${readerBrightness}%)`);
+  if (contrast !== 100) pageFilters.push(`contrast(${contrast}%)`);
+  if (readerSaturation !== 100) pageFilters.push(`saturate(${readerSaturation}%)`);
+  const pageFilterCss = pageFilters.length ? `filter: ${pageFilters.join(' ')};` : '';
+  const imgFilterParts: string[] = [];
+  if (transparentImageBackground) imgFilterParts.push(WHITE_TRANSPARENCY_FILTER);
+  if (isDarkMode && invertImgColorInDark) imgFilterParts.push('invert(100%)');
+  if (isDarkMode && dimImagesInDark) imgFilterParts.push('brightness(75%)');
+  const imgFilterRule = imgFilterParts.length ? `filter: ${imgFilterParts.join(' ')};` : '';
   const hasBackgroundTexture = !!backgroundTextureId && backgroundTextureId !== 'none';
   const texturedFootnote = isFootnote && hasBackgroundTexture;
   // Over a background texture, Override Book Color still forces the text
@@ -432,6 +446,7 @@ const getColorStyles = (
     html {
       background-color: var(--theme-bg-color, transparent);
       background: var(--background-set, none);
+      ${pageFilterCss}
     }
     body {
       ${isEink && !texturedFootnote ? `background-color: ${bg} !important;` : ''}
@@ -501,12 +516,12 @@ const getColorStyles = (
     /* Light mode only: multiply with a dark page background erases the image
        (#5250, #9520). */
     img {
-      ${transparentImageBackground ? `filter: ${WHITE_TRANSPARENCY_FILTER}${isDarkMode && invertImgColorInDark ? ' invert(100%)' : ''};` : isDarkMode && invertImgColorInDark ? 'filter: invert(100%);' : ''}
+      ${imgFilterRule}
       ${!transparentImageBackground && overrideColor && !isDarkMode ? 'mix-blend-mode: multiply;' : ''}
     }
     ${
       transparentImageBackground
-        ? `svg image { filter: ${WHITE_TRANSPARENCY_FILTER}${isDarkMode && invertImgColorInDark ? ' invert(100%)' : ''}; }
+        ? `svg image { ${imgFilterRule} }
     img, svg image { mix-blend-mode: normal !important; background-color: transparent !important; }`
         : ''
     }
@@ -1467,6 +1482,10 @@ export const getStyles = (
     viewSettings.isEink,
     isFootnote,
     !!viewSettings.transparentImageBackground,
+    viewSettings.readerBrightness ?? 100,
+    viewSettings.contrast ?? 100,
+    viewSettings.readerSaturation ?? 100,
+    !!viewSettings.dimImagesInDark,
   );
   const translationStyles = getTranslationStyles(viewSettings);
   const warichuStyles = getWarichuStyles();
@@ -2769,6 +2788,9 @@ export const applyFixedlayoutStyles = (
   const overrideColor = viewSettings.overrideColor!;
   const invertImgColorInDark = viewSettings.invertImgColorInDark!;
   const contrast = viewSettings.contrast ?? 100;
+  const readerBrightness = viewSettings.readerBrightness ?? 100;
+  const readerSaturation = viewSettings.readerSaturation ?? 100;
+  const dimImagesInDark = !!viewSettings.dimImagesInDark;
   const imgFilters: string[] = [];
   // The renderer already recolors a themed PDF page, images included when they
   // are to be inverted; inverting or blending it again would darken or flip the
@@ -2784,7 +2806,10 @@ export const applyFixedlayoutStyles = (
       imgFilters.push(INVERTED_TEXT_LIFT_FILTER);
     }
   }
+  if (isDarkMode && dimImagesInDark && !isThemedPDF) imgFilters.push('brightness(75%)');
+  if (readerBrightness !== 100) imgFilters.push(`brightness(${readerBrightness}%)`);
   if (contrast !== 100) imgFilters.push(`contrast(${contrast}%)`);
+  if (readerSaturation !== 100) imgFilters.push(`saturate(${readerSaturation}%)`);
   const imgFilter = imgFilters.length ? `filter: ${imgFilters.join(' ')};` : '';
   const darkMixBlendMode = bg === '#000000' ? 'luminosity' : 'overlay';
   // A PDF page can stay white in a dark theme

@@ -590,7 +590,7 @@ export const DEFAULT_BOOK_STYLE: BookStyle = {
   overrideFont: false,
   overrideLayout: false,
   overrideColor: false,
-  useBookLayout: false,
+  useBookLayout: true,
 
   zoomMode: 'fit-page',
   scrolledZoomMode: 'fit-width',
@@ -602,6 +602,10 @@ export const DEFAULT_BOOK_STYLE: BookStyle = {
   trimPDFMargins: false,
   pdfCrop: { enabled: false, top: 0, right: 0, bottom: 0, left: 0, mirror: false },
   contrast: 100,
+  blueLightFilter: 0,
+  readerBrightness: 100,
+  readerSaturation: 100,
+  dimImagesInDark: false,
 };
 
 export const DEFAULT_MOBILE_VIEW_SETTINGS: Partial<ViewSettings> = {

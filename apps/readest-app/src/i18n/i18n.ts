@@ -33,7 +33,13 @@ const initI18n = async () => {
       defaultNS: 'translation',
       ...(isBrowser && {
         backend: {
-          loadPath: '/locales/{{lng}}/{{ns}}.json',
+          loadPath:
+            process.env.NODE_ENV === 'development'
+              ? `/locales/{{lng}}/{{ns}}.json?v=${Date.now()}`
+              : '/locales/{{lng}}/{{ns}}.json',
+          ...(process.env.NODE_ENV === 'development' && {
+            requestOptions: { cache: 'no-store' as RequestCache },
+          }),
         },
       }),
       detection: {

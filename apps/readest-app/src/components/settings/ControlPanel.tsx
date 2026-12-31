@@ -8,7 +8,6 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useResetViewSettings } from '@/hooks/useResetSettings';
-import { useEinkMode } from '@/hooks/useEinkMode';
 import { getStyles } from '@/utils/style';
 import { getMaxInlineSize } from '@/utils/config';
 import { lockScreenOrientation } from '@/utils/bridge';
@@ -32,10 +31,10 @@ import PageTurnerSettings from './PageTurnerSettings';
 import AnnotationToolbarCustomizer from './AnnotationToolbarCustomizer';
 import { DEFAULT_ANNOTATION_TOOLBAR_ITEMS } from '@/utils/annotationToolbar';
 import { canShareText } from '@/utils/share';
-import { useEinkRefreshSupported } from '@/hooks/useEinkRefreshSupported';
 import KeyboardShortcutsSettings from './KeyboardShortcutsSettings';
 import CoverScreenSettings from './CoverScreenSettings';
 import TapZonesSettings from './TapZonesSettings';
+import ScrollModeExceptionsSettings from './ScrollModeExceptionsSettings';
 
 // Mirrors `TraySettings` in src-tauri/src/windows/tray.rs.
 type TraySettings = {
@@ -51,7 +50,6 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   const { getView, getViews, getViewSettings, recreateViewer } = useReaderStore();
   const { getBookData } = useBookDataStore();
   const { settings } = useSettingsStore();
-  const { applyEinkMode } = useEinkMode();
   const bookData = getBookData(bookKey);
   const viewSettings = getViewSettings(bookKey) || settings.globalViewSettings;
 
@@ -93,6 +91,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   const [showToolbarCustomizer, setShowToolbarCustomizer] = useState(false);
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [showTapZones, setShowTapZones] = useState(false);
+  const [showScrollExceptions, setShowScrollExceptions] = useState(false);
   const [disableZoomEdgeTurn, setDisableZoomEdgeTurn] = useState(
     viewSettings.disableZoomEdgeTurn ?? true,
   );
@@ -102,15 +101,6 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   const [truncateNotes, setTruncateNotes] = useState(settings.truncateNotes ?? false);
   const [animated, setAnimated] = useState(viewSettings.animated);
   const [pageTurnStyle, setPageTurnStyle] = useState(viewSettings.pageTurnStyle || 'push');
-  const [isEink, setIsEink] = useState(viewSettings.isEink);
-  const [isColorEink, setIsColorEink] = useState(viewSettings.isColorEink);
-  const [einkAutoRefreshInterval, setEinkAutoRefreshInterval] = useState(
-    viewSettings.einkAutoRefreshInterval,
-  );
-  // Whether this device exposes a full-refresh mechanism we can drive. The
-  // "Auto Full Refresh" row is only offered when true, so it never appears on
-  // panels (or phones) where the deep refresh silently does nothing.
-  const einkRefreshSupported = useEinkRefreshSupported();
   const [alwaysShowStatusBar, setAlwaysShowStatusBar] = useState(settings.alwaysShowStatusBar);
   const [autoScreenBrightness, setAutoScreenBrightness] = useState(settings.autoScreenBrightness);
   const [swipeBrightnessGesture, setSwipeBrightnessGesture] = useState(
@@ -203,9 +193,6 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
     }
   };
   const [reverseWheelPaging, setReverseWheelPaging] = useState(settings.reverseWheelPaging);
-  const [hideBookshelfPageButtons, setHideBookshelfPageButtons] = useState(
-    settings.hideBookshelfPageButtons,
-  );
   const [allowScript, setAllowScript] = useState(viewSettings.allowScript);
   const [isAutoCheckUpdates, setIsAutoCheckUpdates] = useState(settings.autoCheckUpdates);
   const [isNightlyChannel, setIsNightlyChannel] = useState(settings.updateChannel === 'nightly');
@@ -231,24 +218,6 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   // On the web a synced flip turns as a curl.
   const shownTurnStyle = pageTurnStyle === 'flip' && !isTauriAppPlatform() ? 'curl' : pageTurnStyle;
 
-  const einkAutoRefreshIntervalOptions = [
-    { value: '0', label: _('Off') },
-    { value: '5', label: _('Every 5 pages') },
-    { value: '10', label: _('Every 10 pages') },
-    { value: '15', label: _('Every 15 pages') },
-    { value: '20', label: _('Every 20 pages') },
-  ];
-  // A synced value outside the offered set (written by another/newer client) has
-  // no matching <option>, so the controlled select would resolve selectedIndex -1
-  // and render blank, hiding the active interval. Surface it as an extra option —
-  // shown, never rewritten — so the display still matches what noteEinkPageTurn
-  // actually reads, without coercing or destroying the stored value.
-  const currentInterval = String(einkAutoRefreshInterval);
-  const einkAutoRefreshIntervalChoices = einkAutoRefreshIntervalOptions.some(
-    (opt) => opt.value === currentInterval,
-  )
-    ? einkAutoRefreshIntervalOptions
-    : [...einkAutoRefreshIntervalOptions, { value: currentInterval, label: currentInterval }];
   const handleReset = () => {
     resetToDefaults({
       scrolled: setScrolledMode,
@@ -263,8 +232,6 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
       swapClickArea: setSwapClickArea,
       animated: setAnimated,
       pageTurnStyle: setPageTurnStyle,
-      isEink: setIsEink,
-      einkAutoRefreshInterval: setEinkAutoRefreshInterval,
       allowScript: setAllowScript,
       fullscreenClickArea: setFullscreenClickArea,
       disableDoubleClick: setIsDisableDoubleClick,
@@ -415,54 +382,19 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   }, [animated]);
 
   useEffect(() => {
-    if (animated && !isEink) {
+    if (animated && !viewSettings.isEink) {
       getView(bookKey)?.renderer.setAttribute('animated', '');
     } else {
       getView(bookKey)?.renderer.removeAttribute('animated');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [animated, isEink]);
+  }, [animated, viewSettings.isEink]);
 
   useEffect(() => {
     saveViewSettings(envConfig, bookKey, 'pageTurnStyle', pageTurnStyle, false, false);
     applyTurnAttributes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageTurnStyle]);
-
-  useEffect(() => {
-    const saveEink = async () => {
-      await saveViewSettings(envConfig, bookKey, 'isEink', isEink);
-      // Captured turns are off in e-ink mode. A global save reaches this book
-      // after the ones before it, so refresh once the save is done.
-      applyTurnAttributes();
-    };
-    saveEink();
-    if (isEink) {
-      getView(bookKey)?.renderer.setAttribute('eink', '');
-    } else {
-      getView(bookKey)?.renderer.removeAttribute('eink');
-    }
-    applyEinkMode(isEink);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isEink]);
-
-  useEffect(() => {
-    saveViewSettings(envConfig, bookKey, 'isColorEink', isColorEink);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isColorEink]);
-
-  useEffect(() => {
-    if (einkAutoRefreshInterval === viewSettings.einkAutoRefreshInterval) return;
-    saveViewSettings(
-      envConfig,
-      bookKey,
-      'einkAutoRefreshInterval',
-      einkAutoRefreshInterval,
-      false,
-      false,
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [einkAutoRefreshInterval]);
 
   useEffect(() => {
     if (alwaysShowStatusBar === settings.alwaysShowStatusBar) return;
@@ -526,12 +458,6 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
     saveSysSettings(envConfig, 'reverseWheelPaging', reverseWheelPaging);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reverseWheelPaging]);
-
-  useEffect(() => {
-    if (hideBookshelfPageButtons === settings.hideBookshelfPageButtons) return;
-    saveSysSettings(envConfig, 'hideBookshelfPageButtons', hideBookshelfPageButtons);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hideBookshelfPageButtons]);
 
   useEffect(() => {
     if (viewSettings.allowScript === allowScript) return;
@@ -645,48 +571,131 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
     return <TapZonesSettings bookKey={bookKey} onBack={() => setShowTapZones(false)} />;
   }
 
+  if (showScrollExceptions) {
+    return <ScrollModeExceptionsSettings onBack={() => setShowScrollExceptions(false)} />;
+  }
+
+  const scrollExceptionCount = Object.keys(settings.formatScrollExceptions ?? {}).length;
+
   return (
     <div className='my-4 w-full space-y-6'>
       <BoxedList title={_('Scroll')} data-setting-id='settings.control.scrolledMode'>
-        <SettingsSwitchRow
-          label={_('Scrolled Mode')}
-          checked={isScrolledMode}
-          onChange={() => setScrolledMode(!isScrolledMode)}
-        />
-        <SettingsSwitchRow
-          label={_('Single Section Scroll')}
-          checked={noContinuousScroll}
-          disabled={!viewSettings.scrolled}
-          onChange={() => setNoContinuousScroll(!noContinuousScroll)}
-          data-setting-id='settings.control.scroll.noContinuousScroll'
-        />
-        {bookData?.isFixedLayout && (
-          <NumberInput
-            label={_('Overlap Pixels')}
-            value={scrollingOverlap}
-            onChange={setScrollingOverlap}
-            disabled={!viewSettings.scrolled}
-            min={0}
-            max={200}
-            step={10}
-            data-setting-id='settings.control.overlapPixels'
+        <SettingsRow label={_('Scroll Mode')}>
+          <SettingsSelect
+            ariaLabel={_('Scroll Mode')}
+            value={isScrolledMode ? 'vertical' : 'horizontal'}
+            onChange={(e) => setScrolledMode(e.target.value === 'vertical')}
+            options={[
+              { value: 'horizontal', label: _('Horizontal (Paged)') },
+              { value: 'vertical', label: _('Vertical (Scrolled)') },
+            ]}
           />
+        </SettingsRow>
+        {!isScrolledMode ? (
+          <>
+            <SettingsSwitchRow
+              label={_('Paging Animation')}
+              checked={animated && !viewSettings.isEink}
+              onChange={() => setAnimated(!animated)}
+              disabled={viewSettings.isEink}
+              data-setting-id='settings.control.pagingAnimation'
+            />
+            <SettingsRow
+              label={_('Animation Style')}
+              data-setting-id='settings.control.pageTurnStyle'
+            >
+              <SettingsSelect
+                value={
+                  turnStyleOptions.some((opt) => opt.value === shownTurnStyle)
+                    ? shownTurnStyle
+                    : 'push'
+                }
+                onChange={(e) => setPageTurnStyle(e.target.value as PageTurnStyle)}
+                ariaLabel={_('Animation Style')}
+                options={turnStyleOptions}
+                disabled={!animated || viewSettings.isEink}
+              />
+            </SettingsRow>
+            <SettingsRow label={_('Reading Direction')}>
+              <SettingsSelect
+                ariaLabel={_('Reading Direction')}
+                value={viewSettings.writingMode === 'horizontal-rl' ? 'rtl' : 'ltr'}
+                onChange={(e) => {
+                  const nextMode = e.target.value === 'rtl' ? 'horizontal-rl' : 'horizontal-tb';
+                  void saveViewSettings(envConfig, bookKey, 'writingMode', nextMode, true, true);
+                }}
+                options={[
+                  { value: 'ltr', label: _('Left to Right') },
+                  { value: 'rtl', label: _('Right to Left') },
+                ]}
+              />
+            </SettingsRow>
+          </>
+        ) : (
+          <>
+            <SettingsSwitchRow
+              label={_('Single Section Scroll')}
+              checked={noContinuousScroll}
+              onChange={() => setNoContinuousScroll(!noContinuousScroll)}
+              data-setting-id='settings.control.scroll.noContinuousScroll'
+            />
+            <NumberInput
+              label={_('Overlap Pixels')}
+              value={scrollingOverlap}
+              onChange={setScrollingOverlap}
+              min={0}
+              max={200}
+              step={10}
+              data-setting-id='settings.control.overlapPixels'
+            />
+            <SettingsSwitchRow
+              label={_('Hide Scrollbar')}
+              checked={hideScrollbar}
+              onChange={() => setHideScrollbar(!hideScrollbar)}
+              data-setting-id='settings.control.scroll.hideScrollbar'
+            />
+            <SettingsSwitchRow
+              label={_('Lock Horizontal Pan')}
+              checked={!!viewSettings.lockHorizontalPan}
+              onChange={() => {
+                const next = !viewSettings.lockHorizontalPan;
+                void saveViewSettings(envConfig, bookKey, 'lockHorizontalPan', next, true, true);
+              }}
+            />
+            <SettingsSwitchRow
+              label={_('Seamless Pages')}
+              checked={!!viewSettings.webtoonMode}
+              onChange={() => {
+                const next = !viewSettings.webtoonMode;
+                void saveViewSettings(envConfig, bookKey, 'webtoonMode', next, true, true);
+              }}
+            />
+          </>
         )}
-        <SettingsSwitchRow
-          label={_('Hide Scrollbar')}
-          checked={hideScrollbar}
-          disabled={!viewSettings.scrolled}
-          onChange={() => setHideScrollbar(!hideScrollbar)}
-          data-setting-id='settings.control.scroll.hideScrollbar'
+        <NavigationRow
+          title={_('Scroll by Format')}
+          status={
+            scrollExceptionCount > 0
+              ? _('{{count}} formats', { count: scrollExceptionCount })
+              : _('Global')
+          }
+          onClick={() => setShowScrollExceptions(true)}
         />
       </BoxedList>
 
-      <BoxedList title={_('Pagination')} data-setting-id='settings.control.clickToPaginate'>
+      <BoxedList title={_('Touch & Gestures')} data-setting-id='settings.control.clickToPaginate'>
         <SettingsSwitchRow
           label={appService?.isMobileApp ? _('Tap to Paginate') : _('Click to Paginate')}
           checked={!isDisableClick}
           onChange={() => setIsDisableClick(!isDisableClick)}
         />
+        {!isDisableClick && (
+          <NavigationRow
+            title={_('Tap Zones')}
+            status={viewSettings.tapZones?.enabled ? _('Custom') : _('Default')}
+            onClick={() => setShowTapZones(true)}
+          />
+        )}
         <SettingsSwitchRow
           label={_('Swipe to Paginate')}
           checked={!isDisableSwipe}
@@ -694,32 +703,14 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
           data-setting-id='settings.control.swipeToPaginate'
         />
         <SettingsSwitchRow
-          label={appService?.isMobileApp ? _('Tap Both Sides') : _('Click Both Sides')}
-          checked={fullscreenClickArea}
-          disabled={isDisableClick}
-          onChange={() => setFullscreenClickArea(!fullscreenClickArea)}
-          data-setting-id='settings.control.clickBothSides'
-        />
-        <SettingsSwitchRow
-          label={appService?.isMobileApp ? _('Swap Tap Sides') : _('Swap Click Sides')}
-          checked={swapClickArea}
-          disabled={isDisableClick || fullscreenClickArea}
-          onChange={() => setSwapClickArea(!swapClickArea)}
-          data-setting-id='settings.control.swapClickSides'
-        />
-        <SettingsSwitchRow
-          label={appService?.isMobileApp ? _('Disable Double Tap') : _('Disable Double Click')}
-          checked={isDisableDoubleClick}
+          label={appService?.isMobileApp ? _('Double Tap') : _('Double Click')}
+          checked={!isDisableDoubleClick}
           onChange={() => setIsDisableDoubleClick(!isDisableDoubleClick)}
           data-setting-id='settings.control.disableDoubleClick'
         />
-        <NavigationRow
-          title={_('Tap Zones')}
-          status={viewSettings.tapZones?.enabled ? _('Custom') : _('Default')}
-          onClick={() => setShowTapZones(true)}
-        />
         <SettingsSwitchRow
           label={_('Free Zoom Pan')}
+          description={_('Drag a zoomed page to its edge without accidentally turning pages')}
           checked={disableZoomEdgeTurn}
           onChange={() => {
             const next = !disableZoomEdgeTurn;
@@ -729,21 +720,12 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
         />
         <SettingsSwitchRow
           label={_('Reset Zoom on Page Turn')}
+          description={_('Return zoom to 100% automatically when turning to another page')}
           checked={resetZoomOnPageTurn}
           onChange={() => {
             const next = !resetZoomOnPageTurn;
             setResetZoomOnPageTurn(next);
             void saveViewSettings(envConfig, bookKey, 'resetZoomOnPageTurn', next, true, true);
-          }}
-        />
-        <SettingsSwitchRow
-          label={_('Truncate Long Notes')}
-          description={_('Limit long highlights and notes to 3 lines in notes panels')}
-          checked={truncateNotes}
-          onChange={() => {
-            const next = !truncateNotes;
-            setTruncateNotes(next);
-            void saveSysSettings(envConfig, 'truncateNotes', next);
           }}
         />
         {bookData && (
@@ -764,16 +746,10 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
         )}
         <SettingsSwitchRow
           label={_('Show Page Navigation Buttons')}
+          description={_('Show on-screen arrows to turn pages')}
           checked={showPaginationButtons}
           onChange={() => setShowPaginationButtons(!showPaginationButtons)}
           data-setting-id='settings.control.showPaginationButtons'
-        />
-        <SettingsSwitchRow
-          label={_('Stable Page Numbers')}
-          description={_('Turn off to count pages by the screens of this device')}
-          checked={stablePageNumbers}
-          onChange={() => setStablePageNumbers(!stablePageNumbers)}
-          data-setting-id='settings.control.stablePageNumbers'
         />
       </BoxedList>
 
@@ -843,6 +819,16 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
           onChange={() => setCopyWithCitation(!copyWithCitation)}
           data-setting-id='settings.control.copyWithCitation'
         />
+        <SettingsSwitchRow
+          label={_('Truncate Long Notes')}
+          description={_('Limit long highlights and notes to 3 lines in notes panels')}
+          checked={truncateNotes}
+          onChange={() => {
+            const next = !truncateNotes;
+            setTruncateNotes(next);
+            void saveSysSettings(envConfig, 'truncateNotes', next);
+          }}
+        />
         <NavigationRow
           title={_('Customize Toolbar')}
           onClick={() => setShowToolbarCustomizer(true)}
@@ -850,66 +836,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
         />
       </BoxedList>
 
-      <BoxedList title={_('Animation')} data-setting-id='settings.control.pagingAnimation'>
-        <SettingsSwitchRow
-          label={_('Paging Animation')}
-          checked={animated && !isEink}
-          onChange={() => setAnimated(!animated)}
-          disabled={isEink}
-        />
-        <SettingsRow label={_('Animation Style')} data-setting-id='settings.control.pageTurnStyle'>
-          <SettingsSelect
-            // A synced slide/curl setting from another device still reads as
-            // push here when this engine cannot animate it.
-            value={
-              turnStyleOptions.some((opt) => opt.value === shownTurnStyle) ? shownTurnStyle : 'push'
-            }
-            onChange={(e) => setPageTurnStyle(e.target.value as PageTurnStyle)}
-            ariaLabel={_('Animation Style')}
-            options={turnStyleOptions}
-            disabled={!animated || isEink}
-          />
-        </SettingsRow>
-      </BoxedList>
-
       <BoxedList title={_('Device')} data-setting-id='settings.control.device'>
-        <SettingsSwitchRow
-          label={_('E-Ink Mode')}
-          checked={isEink}
-          onChange={() => setIsEink(!isEink)}
-          data-setting-id='settings.control.einkMode'
-        />
-        {appService?.isAndroidApp && einkRefreshSupported && (
-          <SettingsRow
-            label={_('Auto Full Refresh')}
-            disabled={!isEink}
-            data-setting-id='settings.control.autoFullRefresh'
-          >
-            <SettingsSelect
-              value={String(einkAutoRefreshInterval)}
-              onChange={(e) => setEinkAutoRefreshInterval(Number(e.target.value))}
-              ariaLabel={_('Auto Full Refresh')}
-              disabled={!isEink}
-              options={einkAutoRefreshIntervalChoices}
-            />
-          </SettingsRow>
-        )}
-        <SettingsSwitchRow
-          label={_('Color E-Ink Mode')}
-          checked={isColorEink}
-          disabled={!isEink}
-          onChange={() => setIsColorEink(!isColorEink)}
-          data-setting-id='settings.control.colorEinkMode'
-        />
-        <SettingsSwitchRow
-          label={_('Hide Bookshelf Buttons')}
-          description={_('Previous and Next in the library')}
-          checked={hideBookshelfPageButtons}
-          // The library follows the global E-Ink setting, not this book's.
-          disabled={!settings.globalViewSettings?.isEink}
-          onChange={() => setHideBookshelfPageButtons(!hideBookshelfPageButtons)}
-          data-setting-id='settings.control.hideBookshelfPageButtons'
-        />
         {appService?.hasOrientationLock && (
           <SettingsRow label={_('Orientation')}>
             <div className='flex gap-4'>
@@ -1104,6 +1031,16 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
           onChange={() => setAllowScript(!allowScript)}
         />
       </BoxedList>
+
+      <div className='flex justify-end pt-2'>
+        <button
+          type='button'
+          className='btn btn-ghost btn-sm text-error'
+          onClick={handleReset}
+        >
+          {_('Reset Settings')}
+        </button>
+      </div>
     </div>
   );
 };

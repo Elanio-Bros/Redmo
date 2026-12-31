@@ -3,21 +3,26 @@
 import clsx from 'clsx';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  MdAdd,
-  MdCheck,
   MdChevronLeft,
   MdChevronRight,
   MdClose,
   MdCollectionsBookmark,
+  MdDeleteOutline,
+  MdEdit,
   MdFormatQuote,
   MdHeadphones,
   MdHistory,
   MdLibraryBooks,
+  MdOutlinePushPin,
   MdPodcasts,
+  MdPushPin,
   MdRssFeed,
+  MdSettings,
   MdTaskAlt,
   MdTune,
+  MdViewSidebar,
 } from 'react-icons/md';
+import Dialog from '@/components/Dialog';
 
 import { Book } from '@/types/book';
 import type { BookshelfDefinition } from '@/types/bookshelf';
@@ -40,20 +45,27 @@ import {
   bookshelfName,
   DEFAULT_BOOKSHELF_ID,
   FINISHED_BOOKSHELF_ID,
+  isBuiltinBookshelf,
   PODCASTS_BOOKSHELF_ID,
   RECENT_BOOKSHELF_ID,
 } from '@/services/bookshelves/definitions';
-import { createManualBookshelfAndSave } from '@/services/bookshelves/manualMembership';
+import { saveBookshelfDraft, updateBookshelf } from '@/services/bookshelves/persistence';
 import { eventDispatcher } from '@/utils/event';
 import { getDirFromUILanguage } from '@/utils/rtl';
 
 export const ACTIVE_BOOKSHELF_STORAGE_KEY = 'fork-active-bookshelf-id';
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'fork-bookshelf-sidebar-collapsed';
 export const SIDEBAR_WIDTH_STORAGE_KEY = 'fork-bookshelf-sidebar-width';
+export const SIDEBAR_MOBILE_WIDTH_STORAGE_KEY = 'fork-bookshelf-sidebar-mobile-width';
+export const SIDEBAR_MOBILE_PINNED_STORAGE_KEY = 'fork-bookshelf-sidebar-mobile-pinned';
 
 const MIN_SHELF_SIDEBAR_PX = 180;
 const MAX_SHELF_SIDEBAR_PX = 480;
 const DEFAULT_SHELF_SIDEBAR_PX = 240;
+
+const MOBILE_ICON_ONLY_PX = 56;
+const MOBILE_COMPACT_THRESHOLD_PX = 110;
+const MAX_MOBILE_SIDEBAR_PX = 340;
 
 export type LibraryActiveTab = 'books' | 'notes';
 
@@ -70,6 +82,8 @@ export interface BookshelfSidebarProps {
   onSelectTab: (tab: LibraryActiveTab) => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  mobilePinned?: boolean;
+  onToggleMobilePinned?: () => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
   notesCount?: number | null;
@@ -101,6 +115,8 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
   onSelectTab,
   mobileOpen,
   onCloseMobile,
+  mobilePinned: controlledMobilePinned,
+  onToggleMobilePinned,
   collapsed,
   onToggleCollapse,
   notesCount,
@@ -113,9 +129,6 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
   const opdsLists = useOPDSShelfStore((s) => s.lists);
   const isRtl = getDirFromUILanguage() === 'rtl';
 
-  const [creatingShelf, setCreatingShelf] = useState(false);
-  const [newShelfName, setNewShelfName] = useState('');
-  const [savingNewShelf, setSavingNewShelf] = useState(false);
   const [sidebarWidthPx, setSidebarWidthPx] = useState<number>(() => {
     if (typeof window === 'undefined') return DEFAULT_SHELF_SIDEBAR_PX;
     const raw = Number(window.localStorage?.getItem(SIDEBAR_WIDTH_STORAGE_KEY));
@@ -123,9 +136,190 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
       ? raw
       : DEFAULT_SHELF_SIDEBAR_PX;
   });
+  const [mobileWidthPx, setMobileWidthPx] = useState<number>(() => {
+    if (typeof window === 'undefined') return DEFAULT_SHELF_SIDEBAR_PX;
+    const raw = Number(window.localStorage?.getItem(SIDEBAR_MOBILE_WIDTH_STORAGE_KEY));
+    return Number.isFinite(raw) && raw >= MOBILE_ICON_ONLY_PX && raw <= MAX_MOBILE_SIDEBAR_PX
+      ? raw
+      : DEFAULT_SHELF_SIDEBAR_PX;
+  });
+  const [uncontrolledMobilePinned, setUncontrolledMobilePinned] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage?.getItem(SIDEBAR_MOBILE_PINNED_STORAGE_KEY) === '1';
+  });
+  const mobilePinned = controlledMobilePinned ?? uncontrolledMobilePinned;
   const [isResizing, setIsResizing] = useState(false);
-  const newShelfInputRef = useRef<HTMLInputElement>(null);
-  const prevMobileOpenRef = useRef(mobileOpen);
+  const [contextMenu, setContextMenu] = useState<{
+    shelf: BookshelfDefinition;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [renamingShelf, setRenamingShelf] = useState<BookshelfDefinition | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [deletingShelf, setDeletingShelf] = useState<BookshelfDefinition | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClickRef = useRef(false);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressOriginRef.current = null;
+  };
+
+  useEffect(() => clearLongPress, []);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [contextMenu]);
+
+  const openShelfContextMenu = (shelf: BookshelfDefinition, clientX: number, clientY: number) => {
+    const menuWidth = 216;
+    const menuHeight = isBuiltinBookshelf(shelf.id) ? 104 : 152;
+    const x =
+      typeof window !== 'undefined'
+        ? Math.max(8, Math.min(clientX, window.innerWidth - menuWidth - 8))
+        : clientX;
+    const y =
+      typeof window !== 'undefined'
+        ? Math.max(8, Math.min(clientY, window.innerHeight - menuHeight - 8))
+        : clientY;
+    setContextMenu({ shelf, x, y });
+  };
+
+  const handleConfirmRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renamingShelf) return;
+    const trimmed = renameValue.trim();
+    if (!trimmed && !isBuiltinBookshelf(renamingShelf.id)) return;
+    const targetId = renamingShelf.id;
+    setRenamingShelf(null);
+    try {
+      await updateBookshelf(envConfig, targetId, (s) => ({ ...s, name: trimmed }));
+    } catch {
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: _('Failed to save bookshelves.'),
+      });
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingShelf) return;
+    const target = deletingShelf;
+    setDeletingShelf(null);
+    try {
+      const current = readBookshelves(useSettingsStore.getState().settings);
+      const next = current.filter((s) => s.id !== target.id);
+      if (!next.some((s) => s.enabled)) return;
+      await saveBookshelfDraft(envConfig, current, next);
+      if (activeShelfId === target.id) {
+        onSelectShelf(DEFAULT_BOOKSHELF_ID);
+      }
+    } catch {
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: _('Failed to save bookshelves.'),
+      });
+    }
+  };
+
+  const toggleMobilePinned = () => {
+    if (onToggleMobilePinned) {
+      onToggleMobilePinned();
+      return;
+    }
+    const next = !mobilePinned;
+    setUncontrolledMobilePinned(next);
+    try {
+      window.localStorage?.setItem(SIDEBAR_MOBILE_PINNED_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+    if (next && mobileOpen) onCloseMobile();
+  };
+
+  const prevMobileWidthRef = useRef<number | null>(null);
+
+  const expandMobileToMax = () => {
+    prevMobileWidthRef.current = mobileWidthPx;
+    const maxPx =
+      typeof window !== 'undefined'
+        ? Math.min(MAX_MOBILE_SIDEBAR_PX, Math.round(window.innerWidth * 0.78))
+        : MAX_MOBILE_SIDEBAR_PX;
+    setMobileWidthPx(maxPx);
+    try {
+      window.localStorage?.setItem(SIDEBAR_MOBILE_WIDTH_STORAGE_KEY, String(maxPx));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const collapseMobileToPrevious = () => {
+    const target =
+      prevMobileWidthRef.current && prevMobileWidthRef.current < MOBILE_COMPACT_THRESHOLD_PX
+        ? prevMobileWidthRef.current
+        : MOBILE_ICON_ONLY_PX;
+    prevMobileWidthRef.current = null;
+    setMobileWidthPx(target);
+    try {
+      window.localStorage?.setItem(SIDEBAR_MOBILE_WIDTH_STORAGE_KEY, String(target));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const startMobileResize = (
+    event: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>,
+  ) => {
+    event.preventDefault();
+    const startX = 'touches' in event ? event.touches[0]!.clientX : event.clientX;
+    const startWidth = mobileWidthPx;
+    const maxPx = Math.min(MAX_MOBILE_SIDEBAR_PX, Math.round(window.innerWidth * 0.78));
+    let latestWidth = startWidth;
+    setIsResizing(true);
+
+    const onMove = (moveEvent: MouseEvent | TouchEvent) => {
+      const clientX =
+        'touches' in moveEvent ? moveEvent.touches[0]!.clientX : moveEvent.clientX;
+      const delta = isRtl ? startX - clientX : clientX - startX;
+      latestWidth = Math.max(
+        MOBILE_ICON_ONLY_PX,
+        Math.min(maxPx, Math.round(startWidth + delta)),
+      );
+      setMobileWidthPx(latestWidth);
+    };
+
+    const onEnd = () => {
+      setIsResizing(false);
+      // Snap cleanly to icon-only width when dragged narrow
+      const snapped = latestWidth < 92 ? MOBILE_ICON_ONLY_PX : latestWidth;
+      setMobileWidthPx(snapped);
+      try {
+        window.localStorage?.setItem(SIDEBAR_MOBILE_WIDTH_STORAGE_KEY, String(snapped));
+      } catch {
+        // Ignore storage errors
+      }
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onEnd);
+      window.removeEventListener('touchmove', onMove);
+      window.removeEventListener('touchend', onEnd);
+      window.removeEventListener('touchcancel', onEnd);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onEnd);
+    window.addEventListener('touchmove', onMove, { passive: true });
+    window.addEventListener('touchend', onEnd);
+    window.addEventListener('touchcancel', onEnd);
+  };
 
   const startResize = (
     event: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>,
@@ -165,20 +359,6 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
     window.addEventListener('touchend', onEnd);
     window.addEventListener('touchcancel', onEnd);
   };
-
-  useEffect(() => {
-    if (creatingShelf) {
-      requestAnimationFrame(() => newShelfInputRef.current?.focus());
-    }
-  }, [creatingShelf]);
-
-  useEffect(() => {
-    if (prevMobileOpenRef.current && !mobileOpen) {
-      setCreatingShelf(false);
-      setNewShelfName('');
-    }
-    prevMobileOpenRef.current = mobileOpen;
-  }, [mobileOpen]);
 
   const definitions = useMemo(
     () => readBookshelves(settings),
@@ -257,43 +437,6 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
     eventDispatcher.dispatch('show-bookshelves');
   };
 
-  const handleStartNewShelf = (isCompact: boolean) => {
-    if (isCompact) onToggleCollapse();
-    setNewShelfName('');
-    setCreatingShelf(true);
-  };
-
-  const handleCancelNewShelf = () => {
-    setCreatingShelf(false);
-    setNewShelfName('');
-  };
-
-  const handleCreateNewShelf = async () => {
-    const trimmed = newShelfName.trim();
-    if (!trimmed || savingNewShelf) return;
-    setSavingNewShelf(true);
-    try {
-      const created = await createManualBookshelfAndSave(
-        useSettingsStore.getState().settings,
-        envConfig,
-        trimmed,
-      );
-      if (created) {
-        setCreatingShelf(false);
-        setNewShelfName('');
-        onSelectShelf(created.id);
-        if (mobileOpen) onCloseMobile();
-      }
-    } catch {
-      eventDispatcher.dispatch('toast', {
-        type: 'error',
-        message: _('Failed to create bookshelf.'),
-      });
-    } finally {
-      setSavingNewShelf(false);
-    }
-  };
-
   const topPadding =
     appService?.hasSafeAreaInset && insets
       ? `max(${insets.top}px, ${systemUIVisible ? statusBarHeight : 0}px)`
@@ -302,13 +445,16 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
   const startInset =
     appService?.hasSafeAreaInset && insets ? (isRtl ? insets.right : insets.left) : 0;
 
-  const renderSidebarContent = (isCompact: boolean, isMobileDrawer: boolean) => (
+  const renderSidebarContent = (
+    isCompact: boolean,
+    mobileMode: 'desktop' | 'mobile-drawer' | 'mobile-pinned',
+  ) => (
     <div className='flex h-full min-h-0 flex-col'>
       {/* Header */}
       <div
         className={clsx(
-          'border-base-300/60 flex h-[52px] shrink-0 items-center border-b px-3 sm:h-[44px]',
-          isCompact ? 'justify-center' : 'justify-between',
+          'border-base-300/60 flex h-[52px] shrink-0 items-center border-b px-2 sm:h-[44px]',
+          isCompact ? 'justify-center' : 'justify-between px-3',
         )}
       >
         {!isCompact && (
@@ -316,15 +462,58 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
             {_('Bookshelves')}
           </span>
         )}
-        {isMobileDrawer ? (
-          <button
-            type='button'
-            onClick={onCloseMobile}
-            aria-label={_('Close sidebar')}
-            className='btn btn-ghost btn-circle flex h-11 min-h-11 w-11 items-center justify-center p-0'
-          >
-            <MdClose aria-hidden='true' className='h-5 w-5' />
-          </button>
+        {mobileMode !== 'desktop' ? (
+          mobileMode === 'mobile-pinned' && isCompact ? (
+            <button
+              type='button'
+              onClick={expandMobileToMax}
+              aria-label={_('Expand sidebar')}
+              title={_('Expand sidebar')}
+              className='btn btn-ghost btn-circle flex h-9 min-h-9 w-9 items-center justify-center p-0'
+            >
+              <MdViewSidebar aria-hidden='true' className='h-5 w-5 rtl:-scale-x-100' />
+            </button>
+          ) : (
+            <div className='flex items-center gap-0.5'>
+              <button
+                type='button'
+                onClick={toggleMobilePinned}
+                aria-label={mobilePinned ? _('Unpin sidebar') : _('Pin sidebar')}
+                title={mobilePinned ? _('Unpin sidebar') : _('Pin sidebar')}
+                className={clsx(
+                  'btn btn-ghost btn-circle flex h-9 min-h-9 w-9 items-center justify-center p-0',
+                  mobilePinned && 'text-primary',
+                )}
+              >
+                {mobilePinned ? (
+                  <MdPushPin aria-hidden='true' className='h-4 w-4' />
+                ) : (
+                  <MdOutlinePushPin aria-hidden='true' className='h-4 w-4' />
+                )}
+              </button>
+              {mobileMode === 'mobile-pinned' && !isCompact && (
+                <button
+                  type='button'
+                  onClick={collapseMobileToPrevious}
+                  aria-label={_('Collapse sidebar')}
+                  title={_('Collapse sidebar')}
+                  className='btn btn-ghost btn-circle flex h-9 min-h-9 w-9 items-center justify-center p-0'
+                >
+                  <MdChevronLeft aria-hidden='true' className='h-5 w-5 rtl:-scale-x-100' />
+                </button>
+              )}
+              {mobileMode === 'mobile-drawer' && !isCompact && (
+                <button
+                  type='button'
+                  onClick={onCloseMobile}
+                  aria-label={_('Close sidebar')}
+                  className='btn btn-ghost btn-circle flex h-9 min-h-9 w-9 items-center justify-center p-0'
+                >
+                  <MdClose aria-hidden='true' className='h-5 w-5' />
+                </button>
+              )}
+            </div>
+          )
         ) : (
           <button
             type='button'
@@ -406,7 +595,41 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
               <li key={definition.id}>
                 <button
                   type='button'
-                  onClick={() => handleShelfClick(definition.id)}
+                  onClick={() => {
+                    if (suppressNextClickRef.current) {
+                      suppressNextClickRef.current = false;
+                      return;
+                    }
+                    handleShelfClick(definition.id);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openShelfContextMenu(definition, e.clientX, e.clientY);
+                  }}
+                  onTouchStart={(e) => {
+                    const touch = e.touches[0];
+                    if (!touch) return;
+                    clearLongPress();
+                    longPressOriginRef.current = { x: touch.clientX, y: touch.clientY };
+                    longPressTimerRef.current = setTimeout(() => {
+                      suppressNextClickRef.current = true;
+                      openShelfContextMenu(definition, touch.clientX, touch.clientY);
+                    }, 480);
+                  }}
+                  onTouchMove={(e) => {
+                    const touch = e.touches[0];
+                    const origin = longPressOriginRef.current;
+                    if (!touch || !origin) return;
+                    if (
+                      Math.abs(touch.clientX - origin.x) > 10 ||
+                      Math.abs(touch.clientY - origin.y) > 10
+                    ) {
+                      clearLongPress();
+                    }
+                  }}
+                  onTouchEnd={clearLongPress}
+                  onTouchCancel={clearLongPress}
                   aria-current={isSelected ? 'page' : undefined}
                   title={isCompact ? `${label} (${count})` : undefined}
                   className={clsx(
@@ -443,72 +666,8 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
         </ul>
       </nav>
 
-      {/* Footer: Quick + New Bookshelf & Manage Bookshelves */}
+      {/* Footer: Manage Bookshelves */}
       <div className='border-base-300/60 flex shrink-0 flex-col gap-1 border-t p-2'>
-        {!isCompact && creatingShelf ? (
-          <form
-            className='eink-bordered border-base-300 bg-base-200/50 flex flex-col gap-1.5 rounded-lg border p-2'
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleCreateNewShelf();
-            }}
-          >
-            <input
-              ref={newShelfInputRef}
-              type='text'
-              value={newShelfName}
-              maxLength={120}
-              disabled={savingNewShelf}
-              placeholder={_('Bookshelf name')}
-              aria-label={_('New bookshelf name')}
-              className='input input-sm eink-bordered bg-base-100 h-9 w-full text-sm'
-              onChange={(e) => setNewShelfName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  handleCancelNewShelf();
-                }
-              }}
-            />
-            <div className='flex items-center justify-end gap-1.5'>
-              <button
-                type='button'
-                disabled={savingNewShelf}
-                onClick={handleCancelNewShelf}
-                aria-label={_('Cancel')}
-                className='btn btn-ghost btn-xs eink-bordered h-9 min-h-9 px-2.5'
-              >
-                <MdClose aria-hidden='true' className='h-4 w-4' />
-                <span>{_('Cancel')}</span>
-              </button>
-              <button
-                type='submit'
-                disabled={!newShelfName.trim() || savingNewShelf}
-                aria-label={_('Create bookshelf')}
-                className='btn btn-primary btn-xs btn-contrast eink-bordered h-9 min-h-9 px-2.5'
-              >
-                <MdCheck aria-hidden='true' className='h-4 w-4' />
-                <span>{_('Create')}</span>
-              </button>
-            </div>
-          </form>
-        ) : (
-          <button
-            type='button'
-            onClick={() => handleStartNewShelf(isCompact)}
-            title={isCompact ? _('New Bookshelf') : undefined}
-            className={clsx(
-              'eink-bordered not-eink:transition-colors text-primary hover:bg-primary/10',
-              'flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium duration-150',
-              'focus-visible:ring-base-content/20 focus-visible:outline-hidden focus-visible:ring-2',
-              isCompact && 'justify-center px-0',
-            )}
-          >
-            <MdAdd aria-hidden='true' className='h-5 w-5 shrink-0' />
-            {!isCompact && <span className='truncate'>{_('New Bookshelf')}</span>}
-          </button>
-        )}
         <button
           type='button'
           onClick={handleManageBookshelves}
@@ -544,7 +703,7 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
           paddingInlineStart: startInset ? `${startInset}px` : undefined,
         }}
       >
-        {renderSidebarContent(collapsed, false)}
+        {renderSidebarContent(collapsed, 'desktop')}
         {!collapsed && (
           <div
             role='slider'
@@ -566,8 +725,44 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
         )}
       </aside>
 
-      {/* Mobile slide-over drawer (< md) */}
-      {mobileOpen && (
+      {/* Mobile pinned sidebar (< md): stays docked beside books at chosen width (down to icon-only 56px) */}
+      {mobilePinned && (
+        <aside
+          aria-label={_('Bookshelves')}
+          className={clsx(
+            'bg-base-100/80 eink:bg-base-100 border-base-300/70 eink-bordered relative flex shrink-0 flex-col border-e md:hidden',
+            !isResizing && 'not-eink:transition-[width] duration-150',
+          )}
+          style={{
+            width: `${mobileWidthPx}px`,
+            paddingTop: topPadding,
+            paddingBottom: bottomPadding,
+            paddingInlineStart: startInset ? `${startInset}px` : undefined,
+          }}
+        >
+          {renderSidebarContent(mobileWidthPx < MOBILE_COMPACT_THRESHOLD_PX, 'mobile-pinned')}
+          <div
+            role='slider'
+            tabIndex={0}
+            aria-label={_('Resize Sidebar')}
+            aria-orientation='horizontal'
+            aria-valuemin={MOBILE_ICON_ONLY_PX}
+            aria-valuemax={MAX_MOBILE_SIDEBAR_PX}
+            aria-valuenow={mobileWidthPx}
+            onMouseDown={startMobileResize}
+            onTouchStart={startMobileResize}
+            className={clsx(
+              'group absolute top-0 z-20 flex h-full w-3 cursor-col-resize touch-none items-center justify-center bg-transparent',
+              isRtl ? '-left-1.5' : '-right-1.5',
+            )}
+          >
+            <div className='bg-base-content/25 group-active:bg-primary h-10 w-1 rounded-full transition-colors' />
+          </div>
+        </aside>
+      )}
+
+      {/* Mobile slide-over drawer (< md, when not pinned) */}
+      {!mobilePinned && mobileOpen && (
         <div
           className='fixed inset-0 z-50 flex md:hidden'
           role='dialog'
@@ -582,25 +777,26 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
           <aside
             className={clsx(
               'bg-base-100 border-base-300/80 eink-bordered relative z-10 flex h-full max-w-[85vw] flex-col border-e shadow-xl',
+              !isResizing && 'not-eink:transition-[width] duration-150',
             )}
             style={{
-              width: `${Math.max(220, sidebarWidthPx)}px`,
+              width: `${mobileWidthPx}px`,
               paddingTop: topPadding,
               paddingBottom: bottomPadding,
               paddingInlineStart: startInset ? `${startInset}px` : undefined,
             }}
           >
-            {renderSidebarContent(false, true)}
+            {renderSidebarContent(mobileWidthPx < MOBILE_COMPACT_THRESHOLD_PX, 'mobile-drawer')}
             <div
               role='slider'
               tabIndex={0}
               aria-label={_('Resize Sidebar')}
               aria-orientation='horizontal'
-              aria-valuemin={MIN_SHELF_SIDEBAR_PX}
-              aria-valuemax={MAX_SHELF_SIDEBAR_PX}
-              aria-valuenow={sidebarWidthPx}
-              onMouseDown={startResize}
-              onTouchStart={startResize}
+              aria-valuemin={MOBILE_ICON_ONLY_PX}
+              aria-valuemax={MAX_MOBILE_SIDEBAR_PX}
+              aria-valuenow={mobileWidthPx}
+              onMouseDown={startMobileResize}
+              onTouchStart={startMobileResize}
               className={clsx(
                 'group absolute top-0 z-20 flex h-full w-3 cursor-col-resize touch-none items-center justify-center bg-transparent',
                 isRtl ? '-left-1.5' : '-right-1.5',
@@ -610,6 +806,149 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
             </div>
           </aside>
         </div>
+      )}
+
+      {/* Bookshelf right-click / long-press context menu */}
+      {contextMenu && (
+        <div
+          className='fixed inset-0 z-[70]'
+          onClick={() => setContextMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setContextMenu(null);
+          }}
+        >
+          <div
+            role='menu'
+            aria-label={contextMenu.shelf.name || _(bookshelfName(contextMenu.shelf))}
+            className='bg-base-100 border-base-300/80 eink-bordered fixed flex w-52 flex-col overflow-hidden rounded-xl border py-1 shadow-2xl'
+            style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type='button'
+              role='menuitem'
+              className='hover:bg-base-200 flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-start text-sm'
+              onClick={() => {
+                const shelf = contextMenu.shelf;
+                setContextMenu(null);
+                setRenameValue(shelf.name || _(bookshelfName(shelf)));
+                setRenamingShelf(shelf);
+              }}
+            >
+              <MdEdit aria-hidden='true' className='h-4 w-4 shrink-0' />
+              <span>{_('Rename')}</span>
+            </button>
+            <button
+              type='button'
+              role='menuitem'
+              className='hover:bg-base-200 flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-start text-sm'
+              onClick={() => {
+                const shelf = contextMenu.shelf;
+                setContextMenu(null);
+                if (mobileOpen) onCloseMobile();
+                eventDispatcher.dispatch('show-bookshelves', { shelfId: shelf.id });
+              }}
+            >
+              <MdSettings aria-hidden='true' className='h-4 w-4 shrink-0' />
+              <span>{_('Shelf settings')}</span>
+            </button>
+            {!isBuiltinBookshelf(contextMenu.shelf.id) && (
+              <>
+                <div className='border-base-200 my-0.5 border-t' />
+                <button
+                  type='button'
+                  role='menuitem'
+                  className='text-error hover:bg-error/10 flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-start text-sm'
+                  onClick={() => {
+                    const shelf = contextMenu.shelf;
+                    setContextMenu(null);
+                    setDeletingShelf(shelf);
+                  }}
+                >
+                  <MdDeleteOutline aria-hidden='true' className='h-4 w-4 shrink-0' />
+                  <span>{_('Delete')}</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Rename shelf dialog */}
+      {renamingShelf && (
+        <Dialog
+          id='sidebar-rename-shelf'
+          isOpen
+          title={_('Rename bookshelf')}
+          className='z-[75]'
+          boxClassName='h-auto! max-h-[80vh]! sm:max-w-md'
+          onClose={() => setRenamingShelf(null)}
+        >
+          <form onSubmit={(e) => void handleConfirmRename(e)} className='space-y-4 pb-2'>
+            <input
+              type='text'
+              autoFocus
+              maxLength={120}
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              placeholder={_('Bookshelf name')}
+              aria-label={_('Bookshelf name')}
+              className='input input-bordered eink-bordered w-full text-sm'
+            />
+            <div className='flex justify-end gap-2'>
+              <button
+                type='button'
+                className='btn btn-ghost eink-bordered min-h-10'
+                onClick={() => setRenamingShelf(null)}
+              >
+                {_('Cancel')}
+              </button>
+              <button
+                type='submit'
+                disabled={!renameValue.trim() && !isBuiltinBookshelf(renamingShelf.id)}
+                className='btn btn-primary btn-contrast eink-bordered min-h-10'
+              >
+                {_('Save')}
+              </button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+
+      {/* Delete shelf confirmation dialog */}
+      {deletingShelf && (
+        <Dialog
+          id='sidebar-delete-shelf'
+          isOpen
+          title={_('Delete bookshelf?')}
+          className='z-[75]'
+          boxClassName='h-auto! max-h-[80vh]! sm:max-w-md'
+          onClose={() => setDeletingShelf(null)}
+        >
+          <p className='text-sm'>
+            {_('Delete “{{name}}”? Your books will stay in the library.', {
+              name: deletingShelf.name,
+            })}
+          </p>
+          <div className='mt-6 flex justify-end gap-2 pb-2'>
+            <button
+              type='button'
+              autoFocus
+              className='btn btn-ghost eink-bordered min-h-10'
+              onClick={() => setDeletingShelf(null)}
+            >
+              {_('Cancel')}
+            </button>
+            <button
+              type='button'
+              className='btn btn-error eink-contrast min-h-10'
+              onClick={() => void handleConfirmDelete()}
+            >
+              {_('Delete')}
+            </button>
+          </div>
+        </Dialog>
       )}
     </>
   );

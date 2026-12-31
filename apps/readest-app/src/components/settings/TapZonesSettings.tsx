@@ -7,9 +7,9 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { saveViewSettings } from '@/helpers/settings';
 import {
   DEFAULT_TAP_ZONES_CONFIG,
+  TAP_ZONE_ACTIONS,
   TAP_ZONE_KEYS,
   TAP_ZONE_PRESETS,
-  nextTapZoneAction,
   type TapZoneAction,
   type TapZoneKey,
   type TapZonesConfig,
@@ -71,14 +71,13 @@ const TapZonesSettings: React.FC<TapZonesSettingsProps> = ({ bookKey, onBack }) 
     });
   };
 
-  const handleCycleZone = (key: TapZoneKey) => {
-    const current = config.zones[key] ?? 'none';
+  const handleSelectZoneAction = (key: TapZoneKey, action: TapZoneAction) => {
     persist({
       ...config,
       enabled: true,
       zones: {
         ...config.zones,
-        [key]: nextTapZoneAction(current),
+        [key]: action,
       },
     });
   };
@@ -86,7 +85,7 @@ const TapZonesSettings: React.FC<TapZonesSettingsProps> = ({ bookKey, onBack }) 
   return (
     <div className='my-4 w-full space-y-5'>
       <SubPageHeader
-        parentLabel={_('Controls')}
+        parentLabel={_('Behavior')}
         currentLabel={_('Tap Zones')}
         onBack={onBack}
       />
@@ -131,6 +130,13 @@ const TapZonesSettings: React.FC<TapZonesSettingsProps> = ({ bookKey, onBack }) 
           >
             {_('Vertical (Top / Bottom)')}
           </button>
+          <button
+            type='button'
+            className='btn btn-sm bg-base-200 hover:bg-base-300 border-base-300 col-span-2 font-normal'
+            onClick={() => handleApplyPreset('bothSides')}
+          >
+            {_('Both Sides Advance')}
+          </button>
         </div>
       </div>
 
@@ -148,17 +154,29 @@ const TapZonesSettings: React.FC<TapZonesSettingsProps> = ({ bookKey, onBack }) 
           {TAP_ZONE_KEYS.map((zoneKey) => {
             const action = config.zones[zoneKey] ?? 'none';
             return (
-              <button
+              <div
                 key={zoneKey}
-                type='button'
-                onClick={() => handleCycleZone(zoneKey)}
                 className={clsx(
-                  'flex flex-col items-center justify-center rounded-xl border p-1.5 text-center text-xs font-medium transition-transform active:scale-95',
+                  'relative flex flex-col items-center justify-center rounded-xl border p-1.5 text-center transition-colors',
                   ACTION_BADGE_CLASSES[action],
                 )}
               >
-                <span className='leading-tight'>{actionLabels[action]}</span>
-              </button>
+                <span className='pointer-events-none text-xs font-medium leading-tight'>
+                  {actionLabels[action]}
+                </span>
+                <select
+                  aria-label={zoneKey}
+                  value={action}
+                  onChange={(e) => handleSelectZoneAction(zoneKey, e.target.value as TapZoneAction)}
+                  className='bg-base-100 text-base-content absolute inset-0 h-full w-full cursor-pointer opacity-0'
+                >
+                  {TAP_ZONE_ACTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {actionLabels[opt]}
+                    </option>
+                  ))}
+                </select>
+              </div>
             );
           })}
         </div>

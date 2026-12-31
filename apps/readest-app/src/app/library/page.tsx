@@ -155,6 +155,7 @@ import Bookshelf from './components/Bookshelf';
 import BookshelfSidebar, {
   ACTIVE_BOOKSHELF_STORAGE_KEY,
   SIDEBAR_COLLAPSED_STORAGE_KEY,
+  SIDEBAR_MOBILE_PINNED_STORAGE_KEY,
   type LibraryActiveTab,
 } from './components/BookshelfSidebar';
 import GlobalNotesView from './components/GlobalNotesView';
@@ -358,6 +359,10 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const [showImportPastedText, setShowImportPastedText] = useState(false);
   const [importMenuAnchor, setImportMenuAnchor] = useState<HTMLElement | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [mobileSidebarPinned, setMobileSidebarPinned] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(SIDEBAR_MOBILE_PINNED_STORAGE_KEY) === '1';
+  });
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1';
@@ -384,6 +389,17 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       }
     }
   }, [searchParams, activeShelfId]);
+
+  const handleToggleMobileSidebarPin = useCallback(() => {
+    setMobileSidebarPinned((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(SIDEBAR_MOBILE_PINNED_STORAGE_KEY, next ? '1' : '0');
+      }
+      return next;
+    });
+    setMobileSidebarOpen(false);
+  }, []);
 
   const handleToggleSidebarCollapse = useCallback(() => {
     setSidebarCollapsed((prev) => {
@@ -2382,6 +2398,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           onSelectTab={handleSelectTab}
           mobileOpen={mobileSidebarOpen}
           onCloseMobile={() => setMobileSidebarOpen(false)}
+          mobilePinned={mobileSidebarPinned}
+          onToggleMobilePinned={handleToggleMobileSidebarPin}
           collapsed={sidebarCollapsed}
           onToggleCollapse={handleToggleSidebarCollapse}
           notesCount={notesCount}
@@ -2423,7 +2441,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               onSearchQueryChange={handleSearchQueryChange}
               onSearchQueryApply={handleSearchQueryApply}
               onSearchTargetChange={handleSearchTargetChange}
-              onOpenSidebar={() => setMobileSidebarOpen(true)}
+              onOpenSidebar={mobileSidebarPinned ? undefined : () => setMobileSidebarOpen(true)}
               activeTab={activeTab}
               onToggleNotesTab={() => handleSelectTab(activeTab === 'notes' ? 'books' : 'notes')}
             />

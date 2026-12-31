@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import React, { useEffect, useState } from 'react';
 import { MdChevronRight } from 'react-icons/md';
-import { PiPlugsConnected, PiSparkle } from 'react-icons/pi';
+import { PiPlugsConnected, PiRobot, PiSparkle } from 'react-icons/pi';
 import {
   RiBookOpenLine,
   RiPlanetLine,
@@ -75,6 +75,7 @@ import DataFlowPage from './integrations/DataFlowPage';
 import { useFlowConnectors, useFlowState } from './integrations/useFlowConnectors';
 import AIServices from './AIServices';
 import AIServicesRow from './AIServicesRow';
+import AIPanel from './AIPanel';
 import SubPageHeader from './SubPageHeader';
 import { BoxedList, NavigationRow, SectionTitle, SettingLabel, Tips } from './primitives';
 
@@ -95,6 +96,7 @@ type SubPage =
   | 'send'
   | 'localsend'
   | 'ai-services'
+  | 'ai-assistant'
   | 'mcp'
   | 'data-flow'
   | null;
@@ -375,6 +377,19 @@ const IntegrationsPanel: React.FC = () => {
       </div>
     );
 
+  if (subPage === 'ai-assistant')
+    return (
+      <div className='my-4 w-full'>
+        <SubPageHeader
+          parentLabel={_('Integrations')}
+          currentLabel={_('AI Assistant')}
+          description={_('Configure local or cloud AI models to chat with your books.')}
+          onBack={() => setSubPage(null)}
+        />
+        <AIPanel />
+      </div>
+    );
+
   const flowProblems = flowConnectors.filter(
     ({ id }) => getConnectorHealth(flowState, id) === 'failed',
   ).length;
@@ -521,53 +536,46 @@ const IntegrationsPanel: React.FC = () => {
         </p>
       </div>
 
-      {/* Nearby BookDrop is the one integration that is on by default, and it
-          listens on the local network, so it leads the panel (#6360). */}
-      {isTauriAppPlatform() && (
-        <div className='w-full' data-setting-id='settings.integrations.localsend'>
-          <SectionTitle className='mb-2'>{_('Local Network')}</SectionTitle>
-          <div className='card eink-bordered border-base-200 bg-base-100 overflow-hidden border'>
-            <CloudProviderRow
-              icon={RiWifiLine}
-              title={_('Nearby BookDrop')}
-              status={localSendStatus}
-              checked={localSendEnabled}
-              canToggle
-              onToggle={toggleLocalSend}
-              onOpen={() => setSubPage('localsend')}
-              toggleLabel={_('Enable Nearby BookDrop')}
-            />
-          </div>
+      {providers.length === 0 && (
+        <div className='w-full'>
+          <Tips>
+            <li>
+              {_(
+                'Library sync is off. Your books, progress, and annotations stay on this device.',
+              )}
+            </li>
+            {selfHostedConfigured && (
+              <li>
+                {_(
+                  'App settings, reading statistics, and dictionaries still sync through your Readest account while signed in.',
+                )}
+              </li>
+            )}
+          </Tips>
         </div>
       )}
 
-      <div className='w-full' data-setting-id='settings.integrations.sync'>
-        <SectionTitle className='mb-2'>{_('Reading Sync')}</SectionTitle>
+      <div className='w-full' data-setting-id='settings.integrations.localSync'>
+        <SectionTitle className='mb-2'>{_('Local Sync')}</SectionTitle>
         <div className='card eink-bordered border-base-200 bg-base-100 overflow-hidden border'>
-          <div className='divide-base-200 divide-y'>
-            <IntegrationRow
-              icon={RiBookOpenLine}
-              title={_('KOReader')}
-              status={koSyncStatus}
-              onClick={() => setSubPage('kosync')}
-            />
-            <IntegrationRow
-              icon={RiPlanetLine}
-              title={_('BookOrbit')}
-              status={bookOrbitStatus}
-              onClick={() => setSubPage('bookorbit')}
-            />
-            <IntegrationRow
-              icon={RiBookShelfLine}
-              title={_('Grimmory')}
-              status={grimmoryStatus}
-              onClick={() => setSubPage('grimmory')}
-            />
-            <IntegrationRow
-              icon={RiBookMarkedLine}
-              title={_('NeoDB')}
-              status={neodbStatus}
-              onClick={() => setSubPage('neodb')}
+          <div
+            className='divide-base-200 divide-y'
+            role='group'
+            aria-label={_('Local sync providers')}
+          >
+            <CloudProviderRow
+              icon={RiFolderLine}
+              title={_('Sync Folder')}
+              status={localStatus}
+              checked={!!settings.localFolder?.enabled}
+              canToggle={canToggleCloudProvider({
+                isPremium: true,
+                isConfigured: localConfigured,
+                isEnabled: !!settings.localFolder?.enabled,
+              })}
+              onToggle={(next) => toggleCloudProvider('local', next)}
+              onOpen={() => setSubPage('local')}
+              toggleLabel={_('Sync with Sync Folder')}
             />
             {/* Writes into a local vault folder: desktop and Android only for now. */}
             {(appService?.isDesktopApp || appService?.isAndroidApp) && (
@@ -583,12 +591,12 @@ const IntegrationsPanel: React.FC = () => {
       </div>
 
       <div className='w-full' data-setting-id='settings.integrations.cloudSync'>
-        <SectionTitle className='mb-2'>{_('Sync')}</SectionTitle>
+        <SectionTitle className='mb-2'>{_('Remote Sync')}</SectionTitle>
         <div className='card eink-bordered border-base-200 bg-base-100 overflow-hidden border'>
           <div
             className='divide-base-200 divide-y'
             role='group'
-            aria-label={_('Sync providers')}
+            aria-label={_('Remote sync providers')}
           >
             {selfHostedConfigured && (
               <CloudProviderRow
@@ -602,20 +610,6 @@ const IntegrationsPanel: React.FC = () => {
                 toggleLabel={_('Sync with Readest Cloud')}
               />
             )}
-            <CloudProviderRow
-              icon={RiFolderLine}
-              title={_('Sync Folder')}
-              status={localStatus}
-              checked={!!settings.localFolder?.enabled}
-              canToggle={canToggleCloudProvider({
-                isPremium: true,
-                isConfigured: localConfigured,
-                isEnabled: !!settings.localFolder?.enabled,
-              })}
-              onToggle={(next) => toggleCloudProvider('local', next)}
-              onOpen={() => setSubPage('local')}
-              toggleLabel={_('Sync with Sync Folder')}
-            />
             <CloudProviderRow
               icon={RiCloudLine}
               title={_('WebDAV')}
@@ -658,27 +652,57 @@ const IntegrationsPanel: React.FC = () => {
               onOpen={() => setSubPage('ftp')}
               toggleLabel={_('Sync with FTP / FTPS')}
             />
+            <IntegrationRow
+              icon={RiBookOpenLine}
+              title={_('KOReader')}
+              status={koSyncStatus}
+              onClick={() => setSubPage('kosync')}
+            />
+            <IntegrationRow
+              icon={RiPlanetLine}
+              title={_('BookOrbit')}
+              status={bookOrbitStatus}
+              onClick={() => setSubPage('bookorbit')}
+            />
+            <IntegrationRow
+              icon={RiBookShelfLine}
+              title={_('Grimmory')}
+              status={grimmoryStatus}
+              onClick={() => setSubPage('grimmory')}
+            />
+            <IntegrationRow
+              icon={RiBookMarkedLine}
+              title={_('NeoDB')}
+              status={neodbStatus}
+              onClick={() => setSubPage('neodb')}
+            />
+            <IntegrationRow
+              icon={RiServerLine}
+              title={_('Self-Hosted Readest')}
+              status={selfHostedStatus}
+              onClick={() => setSubPage('self-hosted-server')}
+            />
           </div>
         </div>
-        {providers.length === 0 && (
-          <div className='mt-5'>
-            <Tips>
-              <li>
-                {_(
-                  'Library sync is off. Your books, progress, and annotations stay on this device.',
-                )}
-              </li>
-              {selfHostedConfigured && (
-                <li>
-                  {_(
-                    'App settings, reading statistics, and dictionaries still sync through your Readest account while signed in.',
-                  )}
-                </li>
-              )}
-            </Tips>
-          </div>
-        )}
       </div>
+
+      {isTauriAppPlatform() && (
+        <div className='w-full' data-setting-id='settings.integrations.localsend'>
+          <SectionTitle className='mb-2'>{_('Local Network')}</SectionTitle>
+          <div className='card eink-bordered border-base-200 bg-base-100 overflow-hidden border'>
+            <CloudProviderRow
+              icon={RiWifiLine}
+              title={_('Nearby BookDrop')}
+              status={localSendStatus}
+              checked={localSendEnabled}
+              canToggle
+              onToggle={toggleLocalSend}
+              onOpen={() => setSubPage('localsend')}
+              toggleLabel={_('Enable Nearby BookDrop')}
+            />
+          </div>
+        </div>
+      )}
 
       <div className='w-full' data-setting-id='settings.integrations.catalogs'>
         <SectionTitle className='mb-2'>{_('Content Sources')}</SectionTitle>
@@ -709,6 +733,12 @@ const IntegrationsPanel: React.FC = () => {
       </div>
 
       <BoxedList title={_('AI')} data-setting-id='settings.integrations.aiServices'>
+        <NavigationRow
+          icon={PiRobot}
+          title={_('AI Assistant')}
+          status={settings.aiSettings?.enabled ? _('On') : _('Off')}
+          onClick={() => setSubPage('ai-assistant')}
+        />
         <AIServicesRow icon={PiSparkle} onOpen={() => setSubPage('ai-services')} />
         {selfHostedConfigured && (
           <NavigationRow
@@ -720,20 +750,6 @@ const IntegrationsPanel: React.FC = () => {
           />
         )}
       </BoxedList>
-
-      <div className='w-full' data-setting-id='settings.integrations.selfHostedServer'>
-        <SectionTitle className='mb-2'>{_('Self-Hosted Server (Optional)')}</SectionTitle>
-        <div className='card eink-bordered border-base-200 bg-base-100 overflow-hidden border'>
-          <div className='divide-base-200 divide-y'>
-            <IntegrationRow
-              icon={RiServerLine}
-              title={_('Self-Hosted Server')}
-              status={selfHostedStatus}
-              onClick={() => setSubPage('self-hosted-server')}
-            />
-          </div>
-        </div>
-      </div>
     </div>
   );
 };

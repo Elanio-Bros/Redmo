@@ -8,9 +8,8 @@ import { useCommandPalette } from '@/components/command-palette';
 import { RiFontSize } from 'react-icons/ri';
 import { RiDashboardLine, RiTranslate2 } from 'react-icons/ri';
 import { VscSymbolColor } from 'react-icons/vsc';
-import { PiDotsThreeVerticalBold, PiRobot, PiSpeakerHigh } from 'react-icons/pi';
+import { PiDotsThreeVerticalBold, PiSpeakerHigh } from 'react-icons/pi';
 import { LiaHandPointerSolid } from 'react-icons/lia';
-import { IoAccessibilityOutline } from 'react-icons/io5';
 import { MdArrowBackIosNew, MdChevronRight, MdClose } from 'react-icons/md';
 import { FiSearch } from 'react-icons/fi';
 import { getDirFromUILanguage } from '@/utils/rtl';
@@ -25,8 +24,6 @@ import Dialog from '@/components/Dialog';
 import DialogMenu from './DialogMenu';
 import ControlPanel from './ControlPanel';
 import LangPanel from './LangPanel';
-import MiscPanel from './MiscPanel';
-import AIPanel from './AIPanel';
 import TTSPanel from './TTSPanel';
 import {
   SettingsSubPageBackScope,
@@ -116,20 +113,9 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
       label: _('Language'),
     },
     {
-      tab: 'AI',
-      icon: PiRobot,
-      label: _('AI Assistant'),
-      disabled: process.env.NODE_ENV === 'production',
-    },
-    {
       tab: 'TTS',
       icon: PiSpeakerHigh,
       label: _('TTS'),
-    },
-    {
-      tab: 'Custom',
-      icon: IoAccessibilityOutline,
-      label: _('Custom'),
     },
   ] as TabConfig[];
 
@@ -138,12 +124,20 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
     // dialog, honor that for the initial state. The store-clear lives in
     // a useEffect below so we never call a zustand setter during render
     // (would warn "Cannot update a component while rendering another").
-    if (requestedPanel && tabConfig.some((tab) => tab.tab === requestedPanel)) {
-      return requestedPanel as SettingsPanelType;
+    const resolvedRequested =
+      requestedPanel === 'Custom'
+        ? 'Theme'
+        : requestedPanel === 'AI'
+          ? 'Integrations'
+          : requestedPanel;
+    if (resolvedRequested && tabConfig.some((tab) => tab.tab === resolvedRequested)) {
+      return resolvedRequested as SettingsPanelType;
     }
     const lastPanel = localStorage.getItem('lastConfigPanel');
-    if (lastPanel && tabConfig.some((tab) => tab.tab === lastPanel)) {
-      return lastPanel as SettingsPanelType;
+    const resolvedLast =
+      lastPanel === 'Custom' ? 'Theme' : lastPanel === 'AI' ? 'Integrations' : lastPanel;
+    if (resolvedLast && tabConfig.some((tab) => tab.tab === resolvedLast)) {
+      return resolvedLast as SettingsPanelType;
     }
     return 'Font' as SettingsPanelType;
   });
@@ -491,7 +485,7 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
       className='modal-open z-[110]!'
       bgClassName={bookKey ? 'sm:bg-black/20!' : 'sm:bg-black/50!'}
       boxClassName={clsx(
-        'sm:min-w-[520px] overflow-hidden not-eink:bg-base-200',
+        'sm:min-w-[560px] sm:h-[85%]! sm:w-[85%]! sm:max-w-[820px]! overflow-hidden not-eink:bg-base-200',
         appService?.isMobile && 'sm:max-w-[90%] sm:w-3/4',
       )}
       snapHeight={appService?.isMobile ? 0.7 : undefined}
@@ -614,14 +608,7 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
               onRegisterReset={(fn) => registerResetFunction('Language', fn)}
             />
           )}
-          {activePanel === 'AI' && <AIPanel />}
           {activePanel === 'Integrations' && <IntegrationsPanel />}
-          {activePanel === 'Custom' && (
-            <MiscPanel
-              bookKey={bookKey}
-              onRegisterReset={(fn) => registerResetFunction('Custom', fn)}
-            />
-          )}
         </div>
       </SettingsSubPageBackScope>
     </Dialog>

@@ -20,11 +20,14 @@ import { isHexColor } from '@/app/reader/utils/headerFooterStyle';
 import { SettingsPanelPanelProp } from './SettingsDialog';
 import {
   BoxedList,
+  NavigationRow,
   SettingLabel,
   SettingsRow,
   SettingsSelect,
   SettingsSwitchRow,
 } from './primitives';
+import SubPageHeader from './SubPageHeader';
+import LayoutFormatExceptionsSettings from './LayoutFormatExceptionsSettings';
 import NumberInput from './NumberInput';
 import ColorInput from './theme/ColorInput';
 import { Toggle } from '../primitives/toggle';
@@ -79,6 +82,27 @@ const LayoutPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRese
   const [showRemainingTime, setShowRemainingTime] = useState(viewSettings.showRemainingTime);
   const [showRemainingPages, setShowRemainingPages] = useState(viewSettings.showRemainingPages);
   const [showProgressInfo, setShowProgressInfo] = useState(viewSettings.showProgressInfo);
+  const [stablePageNumbers, setStablePageNumbers] = useState(
+    viewSettings.stablePageNumbers ?? true,
+  );
+  const [spreadMode, setSpreadMode] = useState<'auto' | 'none'>(viewSettings.spreadMode ?? 'auto');
+  const [zoomMode, setZoomMode] = useState<'fit-page' | 'fit-width' | 'fit-height'>(
+    (viewSettings.zoomMode as 'fit-page' | 'fit-width' | 'fit-height') || 'fit-page',
+  );
+  const [trimMargins, setTrimMargins] = useState(
+    !!(viewSettings.trimPDFMargins || viewSettings.trimComicMargins),
+  );
+  const [splitWidePages, setSplitWidePages] = useState(!!viewSettings.splitWidePages);
+  const [layoutSubPage, setLayoutSubPage] = useState<
+    'paragraph-advanced' | 'page-advanced' | 'header-footer' | 'format-exceptions' | null
+  >(null);
+  const [symmetricMargins, setSymmetricMargins] = useState<boolean>(() => {
+    const top = viewSettings.marginPx || viewSettings.marginTopPx;
+    const bottom = viewSettings.marginBottomPx;
+    const left = viewSettings.marginLeftPx;
+    const right = viewSettings.marginRightPx;
+    return top === bottom && left === right;
+  });
   const [showStickyProgressBar, setShowStickyProgressBar] = useState(
     viewSettings.showStickyProgressBar,
   );
@@ -354,11 +378,9 @@ const LayoutPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRese
     // The renderer reads the direction only as the book opens, and only the
     // file says which one Default is.
     const turnsAround = view?.book.dir === 'rtl' || writingMode === 'auto';
-    if (writingMode.includes('vertical')) {
-      viewSettings.vertical = true;
-    } else {
-      viewSettings.vertical = false;
-    }
+    const nextVertical = writingMode.includes('vertical');
+    viewSettings.vertical = nextVertical;
+    void saveViewSettings(envConfig, bookKey, 'vertical', nextVertical, false, false);
     saveViewSettings(envConfig, bookKey, 'writingMode', writingMode, true).then(() => {
       if (view) {
         const newViewSettings = getViewSettings(bookKey)!;
@@ -402,7 +424,8 @@ const LayoutPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRese
   }, [doubleBorder]);
 
   useEffect(() => {
-    saveViewSettings(envConfig, bookKey, 'borderColor', borderColor, false, false);
+    if (borderColor === viewSettings.borderColor) return;
+    saveViewSettings(envConfig, bookKey, 'borderColor', borderColor, false, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [borderColor]);
 
@@ -563,7 +586,422 @@ const LayoutPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRese
 
   const langCode = getBookLangCode(bookData?.bookDoc?.metadata?.language);
   const mightBeRTLBook = MIGHT_BE_RTL_LANGS.includes(langCode) || isCJKEnv();
-  const isVertical = viewSettings.vertical || writingMode.includes('vertical');
+  const isVertical =
+    writingMode === 'auto' ? !!viewSettings.vertical : writingMode.includes('vertical');
+
+  const handleToggleTrimMargins = () => {
+    const next = !trimMargins;
+    setTrimMargins(next);
+    void saveViewSettings(envConfig, bookKey, 'trimPDFMargins', next, false, true);
+    void saveViewSettings(envConfig, bookKey, 'trimComicMargins', next, false, true);
+  };
+
+  if (layoutSubPage === 'paragraph-advanced') {
+    return (
+      <div className='my-4 w-full space-y-6'>
+        <SubPageHeader
+          parentLabel={_('Layout')}
+          currentLabel={_('Advanced Typography')}
+          onBack={() => setLayoutSubPage(null)}
+        />
+        <BoxedList>
+          {langCode !== 'zh' && (
+            <NumberInput
+              label={_('Word Spacing')}
+              value={wordSpacing}
+              onChange={setWordSpacing}
+              min={-4}
+              max={8}
+              step={0.5}
+              data-setting-id='settings.layout.wordSpacing'
+            />
+          )}
+          <NumberInput
+            label={_('Letter Spacing')}
+            value={letterSpacing}
+            onChange={setLetterSpacing}
+            min={-2}
+            max={4}
+            step={0.5}
+            data-setting-id='settings.layout.letterSpacing'
+          />
+          <NumberInput
+            label={_('Text Indent')}
+            value={textIndent}
+            onChange={setTextIndent}
+            min={-2}
+            max={4}
+            step={1}
+            data-setting-id='settings.layout.paragraphIndent'
+          />
+          <SettingsSwitchRow
+            label={_('Hyphenation')}
+            checked={hyphenation}
+            onChange={() => setHyphenation(!hyphenation)}
+            data-setting-id='settings.layout.hyphenation'
+          />
+          {bookData?.book && !bookData.isFixedLayout && (
+            <SettingsSwitchRow
+              label={_('Remove Blank Lines')}
+              description={_('Hide empty lines between paragraphs in this book.')}
+              checked={removeBlankLines}
+              onChange={() => setRemoveBlankLines(!removeBlankLines)}
+              data-setting-id='settings.layout.removeBlankLines'
+            />
+          )}
+        </BoxedList>
+      </div>
+    );
+  }
+
+  if (layoutSubPage === 'page-advanced') {
+    return (
+      <div className='my-4 w-full space-y-6'>
+        <SubPageHeader
+          parentLabel={_('Layout')}
+          currentLabel={_('Margins & Columns')}
+          onBack={() => setLayoutSubPage(null)}
+        />
+        <BoxedList title={_('Margins')}>
+          <SettingsSwitchRow
+            label={_('Symmetric Margins')}
+            checked={symmetricMargins}
+            onChange={() => setSymmetricMargins(!symmetricMargins)}
+          />
+          {symmetricMargins ? (
+            <>
+              <NumberInput
+                label={_('Vertical Margin (px)')}
+                value={showHeader && !isVertical ? marginTopPx : compactMarginTopPx}
+                onChange={(val) => {
+                  if (showHeader && !isVertical) {
+                    setMarginTopPx(val);
+                    setMarginBottomPx(val);
+                  } else {
+                    setCompactMarginTopPx(val);
+                    setCompactMarginBottomPx(val);
+                  }
+                }}
+                min={
+                  showHeader && !isVertical
+                    ? Math.max(0, Math.round((16 - gridInsets.top) / 4) * 4) - gridInsets.top
+                    : 0
+                }
+                max={144}
+                step={4}
+              />
+              <NumberInput
+                label={_('Horizontal Margin (px)')}
+                value={showFooter && isVertical ? marginLeftPx : compactMarginLeftPx}
+                onChange={(val) => {
+                  if (showFooter && isVertical) {
+                    setMarginLeftPx(val);
+                    setMarginRightPx(val);
+                  } else {
+                    setCompactMarginLeftPx(val);
+                    setCompactMarginRightPx(val);
+                  }
+                }}
+                min={0}
+                max={144}
+                step={4}
+              />
+            </>
+          ) : (
+            <>
+              <NumberInput
+                label={_('Top Margin (px)')}
+                value={showHeader && !isVertical ? marginTopPx : compactMarginTopPx}
+                onChange={showHeader && !isVertical ? setMarginTopPx : setCompactMarginTopPx}
+                min={
+                  showHeader && !isVertical
+                    ? Math.max(0, Math.round((16 - gridInsets.top) / 4) * 4) - gridInsets.top
+                    : 0
+                }
+                max={144}
+                step={4}
+              />
+              <NumberInput
+                label={_('Bottom Margin (px)')}
+                value={showFooter && !isVertical ? marginBottomPx : compactMarginBottomPx}
+                onChange={showFooter && !isVertical ? setMarginBottomPx : setCompactMarginBottomPx}
+                min={
+                  showFooter && !isVertical
+                    ? Math.max(0, Math.round((16 - gridInsets.bottom) / 4) * 4) - gridInsets.bottom
+                    : 0
+                }
+                max={144}
+                step={4}
+              />
+              <NumberInput
+                label={_('Left Margin (px)')}
+                value={showFooter && isVertical ? marginLeftPx : compactMarginLeftPx}
+                onChange={showFooter && isVertical ? setMarginLeftPx : setCompactMarginLeftPx}
+                min={0}
+                max={144}
+                step={4}
+              />
+              <NumberInput
+                label={_('Right Margin (px)')}
+                value={showHeader && isVertical ? marginRightPx : compactMarginRightPx}
+                onChange={showHeader && isVertical ? setMarginRightPx : setCompactMarginRightPx}
+                min={0}
+                max={144}
+                step={4}
+              />
+            </>
+          )}
+          <NumberInput
+            label={_('Additional Margin (%)')}
+            value={gapPercent}
+            onChange={setGapPercent}
+            min={0}
+            max={30}
+            data-setting-id='settings.layout.pageGap'
+          />
+        </BoxedList>
+        <BoxedList title={_('Columns')}>
+          <NumberInput
+            label={_('Maximum Number of Columns')}
+            value={maxColumnCount}
+            onChange={setMaxColumnCount}
+            min={1}
+            max={4}
+            data-setting-id='settings.layout.maxColumnCount'
+          />
+          {!isVertical && maxColumnCount > 1 && (
+            <NumberInput
+              label={_('Column Gap (px)')}
+              value={columnGapPx}
+              onChange={setColumnGapPx}
+              min={0}
+              max={200}
+              step={4}
+              data-setting-id='settings.layout.columnGap'
+            />
+          )}
+          <NumberInput
+            label={viewSettings.vertical ? _('Maximum Column Height') : _('Maximum Column Width')}
+            value={maxInlineSize}
+            onChange={setMaxInlineSize}
+            disabled={false}
+            min={200}
+            max={9999}
+            step={50}
+            data-setting-id='settings.layout.maxInlineSize'
+          />
+          <NumberInput
+            label={viewSettings.vertical ? _('Maximum Column Width') : _('Maximum Column Height')}
+            value={maxBlockSize}
+            onChange={setMaxBlockSize}
+            disabled={false}
+            min={400}
+            max={9999}
+            step={50}
+            data-setting-id='settings.layout.maxBlockSize'
+          />
+        </BoxedList>
+      </div>
+    );
+  }
+
+  if (layoutSubPage === 'header-footer') {
+    return (
+      <div className='my-4 w-full space-y-6'>
+        <SubPageHeader
+          parentLabel={_('Layout')}
+          currentLabel={_('Customize Header & Footer')}
+          onBack={() => setLayoutSubPage(null)}
+        />
+        {showFooter && (
+          <BoxedList title={_('Footer Content')}>
+            <SettingsSwitchRow
+              label={_('Reading Progress')}
+              checked={showProgressInfo}
+              onChange={() => setShowProgressInfo(!showProgressInfo)}
+            />
+            {showProgressInfo && (
+              <>
+                <SettingsRow
+                  label={_('Reading Progress Style')}
+                  data-setting-id='settings.layout.progressDisplay'
+                >
+                  <SettingsSelect
+                    value={progressStyle}
+                    onChange={(e) => setProgressStyle(e.target.value as 'percentage' | 'fraction')}
+                    ariaLabel={_('Reading Progress Style')}
+                    options={[
+                      { value: 'fraction', label: _('Page Number') },
+                      { value: 'percentage', label: _('Percentage') },
+                      { value: 'reference', label: _('Reference Pages') },
+                    ]}
+                  />
+                </SettingsRow>
+                {progressStyle === 'reference' && !bookData?.bookDoc?.pageList?.length && (
+                  <NumberInput
+                    label={_('Reference Page Count')}
+                    value={referencePageCount}
+                    onChange={setReferencePageCount}
+                    min={0}
+                    max={10000}
+                    data-setting-id='settings.layout.referencePageCount'
+                  />
+                )}
+              </>
+            )}
+            <SettingsSwitchRow
+              label={_('Progress Bar')}
+              checked={showStickyProgressBar}
+              onChange={() => setShowStickyProgressBar(!showStickyProgressBar)}
+              data-setting-id='settings.layout.showStickyProgressBar'
+            />
+            <SettingsSwitchRow
+              label={_('Remaining Time')}
+              checked={showRemainingTime}
+              onChange={() => setShowRemainingTime(!showRemainingTime)}
+            />
+            <SettingsSwitchRow
+              label={_('Remaining Pages')}
+              checked={showRemainingPages}
+              onChange={() => setShowRemainingPages(!showRemainingPages)}
+            />
+            <SettingsSwitchRow
+              label={_('Stable Page Numbers')}
+              description={_('Turn off to count pages by the screens of this device')}
+              checked={stablePageNumbers}
+              onChange={() => {
+                const next = !stablePageNumbers;
+                setStablePageNumbers(next);
+                void saveViewSettings(envConfig, bookKey, 'stablePageNumbers', next, false, true);
+              }}
+              data-setting-id='settings.control.stablePageNumbers'
+            />
+            <SettingsSwitchRow
+              label={_('Solid Footer in Scrolled Mode')}
+              checked={solidScrolledFooter}
+              onChange={() => setSolidScrolledFooter(!solidScrolledFooter)}
+              data-setting-id='settings.layout.solidScrolledFooter'
+            />
+            {isVertical && getUserLang() === 'zh' && (
+              <SettingsSwitchRow
+                label={_('Chinese Numerals')}
+                checked={chineseNumerals}
+                onChange={() => setChineseNumerals(!chineseNumerals)}
+              />
+            )}
+            <SettingsSwitchRow
+              label={_('Current Time')}
+              checked={showCurrentTime}
+              onChange={() => setShowCurrentTime(!showCurrentTime)}
+            />
+            {showCurrentTime && (
+              <SettingsSwitchRow
+                label={_('Use 24 Hour Clock')}
+                checked={use24HourClock}
+                onChange={() => setUse24HourClock(!use24HourClock)}
+              />
+            )}
+            <SettingsSwitchRow
+              label={_('Battery Status')}
+              checked={showCurrentBatteryStatus}
+              onChange={() => setShowCurrentBatteryStatus(!showCurrentBatteryStatus)}
+            />
+            {showCurrentBatteryStatus && (
+              <SettingsSwitchRow
+                label={_('Battery Percentage')}
+                checked={showBatteryPercentage}
+                onChange={() => setShowBatteryPercentage(!showBatteryPercentage)}
+              />
+            )}
+          </BoxedList>
+        )}
+        <BoxedList title={_('Appearance')}>
+          <NumberInput
+            label={_('Font Size')}
+            value={headerFooterFontSize}
+            onChange={setHeaderFooterFontSize}
+            min={8}
+            max={24}
+            data-setting-id='settings.layout.headerFooterFontSize'
+          />
+          <SettingsRow label={_('Text Color')}>
+            {isHexColor(headerFooterTextColor) && (
+              <div className='ms-auto'>
+                <ColorInput
+                  label={_('Text Color')}
+                  value={headerFooterTextColor}
+                  onChange={(color) => {
+                    setLastTextColor(color);
+                    setHeaderFooterTextColor(color);
+                  }}
+                  pickerPosition='right'
+                />
+              </div>
+            )}
+            <SettingsSelect
+              value={isHexColor(headerFooterTextColor) ? 'custom' : 'auto'}
+              onChange={(e) =>
+                setHeaderFooterTextColor(e.target.value === 'custom' ? lastTextColor : '')
+              }
+              ariaLabel={_('Text Color')}
+              options={[
+                { value: 'auto', label: _('Auto') },
+                { value: 'custom', label: _('Custom') },
+              ]}
+            />
+          </SettingsRow>
+          <SettingsRow
+            label={_('Background Color')}
+            data-setting-id='settings.layout.headerFooterBackground'
+          >
+            {isHexColor(headerFooterBackground) && (
+              <div className='ms-auto'>
+                <ColorInput
+                  label={_('Background Color')}
+                  value={headerFooterBackground}
+                  onChange={(color) => {
+                    setLastBgColor(color);
+                    setHeaderFooterBackground(color);
+                  }}
+                  pickerPosition='right'
+                />
+              </div>
+            )}
+            <SettingsSelect
+              value={isHexColor(headerFooterBackground) ? 'custom' : headerFooterBackground}
+              onChange={(e) =>
+                setHeaderFooterBackground(
+                  e.target.value === 'custom' ? lastBgColor : e.target.value,
+                )
+              }
+              ariaLabel={_('Background Color')}
+              options={[
+                { value: 'auto', label: _('Auto') },
+                { value: 'none', label: _('None') },
+                { value: 'custom', label: _('Custom') },
+              ]}
+            />
+          </SettingsRow>
+          {isHexColor(headerFooterBackground) && (
+            <NumberInput
+              label={_('Opacity')}
+              value={headerFooterBgOpacity}
+              onChange={setHeaderFooterBgOpacity}
+              min={0.1}
+              max={1}
+              step={0.05}
+            />
+          )}
+        </BoxedList>
+      </div>
+    );
+  }
+
+  if (layoutSubPage === 'format-exceptions') {
+    return <LayoutFormatExceptionsSettings onBack={() => setLayoutSubPage(null)} />;
+  }
+
+  const layoutExceptionCount = Object.keys(settings.formatLayoutExceptions ?? {}).length;
 
   return (
     <div className='my-4 w-full space-y-6'>
@@ -616,199 +1054,170 @@ const LayoutPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRese
         </div>
       )}
 
-      {viewSettings.vertical && (
+      {isVertical && (
         <BoxedList title={_('Border Frame')} data-setting-id='settings.layout.borderFrame'>
           <SettingsSwitchRow
             label={_('Double Border')}
             checked={doubleBorder}
             onChange={() => setDoubleBorder(!doubleBorder)}
           />
-          <SettingsRow label={_('Border Color')}>
-            <div className='flex gap-4'>
-              <button
-                className={`btn btn-circle btn-sm bg-red-300 hover:bg-red-500 ${borderColor === 'red' ? 'btn-active bg-red-500!' : ''}`}
-                onClick={() => setBorderColor('red')}
-              ></button>
-              <button
-                className={`btn btn-circle btn-sm bg-black/50 hover:bg-black ${borderColor === 'black' ? 'btn-active bg-black!' : ''}`}
-                onClick={() => setBorderColor('black')}
-              ></button>
-            </div>
-          </SettingsRow>
+          {doubleBorder && (
+            <SettingsRow label={_('Border Color')}>
+              <div className='flex items-center gap-3'>
+                <button
+                  type='button'
+                  aria-label={_('Red')}
+                  aria-pressed={borderColor === 'red' || borderColor.toLowerCase() === '#dc2626'}
+                  className={`btn btn-circle btn-sm h-7 min-h-7 w-7 border border-red-700/40 bg-red-600 hover:bg-red-500 ${
+                    borderColor === 'red' || borderColor.toLowerCase() === '#dc2626'
+                      ? 'ring-primary ring-offset-base-100 ring-2 ring-offset-2'
+                      : 'opacity-70'
+                  }`}
+                  onClick={() => setBorderColor('#dc2626')}
+                />
+                <button
+                  type='button'
+                  aria-label={_('Black')}
+                  aria-pressed={borderColor === 'black' || borderColor.toLowerCase() === '#111111'}
+                  className={`btn btn-circle btn-sm border-base-content/40 h-7 min-h-7 w-7 border bg-neutral-900 hover:bg-black ${
+                    borderColor === 'black' || borderColor.toLowerCase() === '#111111'
+                      ? 'ring-primary ring-offset-base-100 ring-2 ring-offset-2'
+                      : 'opacity-70'
+                  }`}
+                  onClick={() => setBorderColor('#111111')}
+                />
+                <div
+                  className={
+                    isHexColor(borderColor) &&
+                    borderColor.toLowerCase() !== '#dc2626' &&
+                    borderColor.toLowerCase() !== '#111111'
+                      ? 'ring-primary ring-offset-base-100 rounded-full ring-2 ring-offset-2'
+                      : 'rounded-full'
+                  }
+                >
+                  <ColorInput
+                    label={_('Border Color')}
+                    value={
+                      isHexColor(borderColor)
+                        ? borderColor
+                        : borderColor === 'black'
+                          ? '#111111'
+                          : '#dc2626'
+                    }
+                    onChange={(color) => setBorderColor(color)}
+                    pickerPosition='right'
+                  />
+                </div>
+              </div>
+            </SettingsRow>
+          )}
         </BoxedList>
       )}
 
-      <BoxedList title={_('Paragraph')}>
-        <SettingsSwitchRow
-          label={_('Use Book Layout')}
-          checked={useBookLayout}
-          onChange={() => setUseBookLayout(!useBookLayout)}
-          data-setting-id='settings.layout.useBookLayout'
-        />
-        <NumberInput
-          label={_('Paragraph Margin')}
-          value={paragraphMargin}
-          onChange={setParagraphMargin}
-          disabled={useBookLayout}
-          min={0}
-          max={4}
-          step={0.1}
-          data-setting-id='settings.layout.paragraphMargin'
-        />
-        <NumberInput
-          label={_('Line Spacing')}
-          value={lineHeight}
-          onChange={setLineHeight}
-          disabled={useBookLayout}
-          min={1.0}
-          max={3.0}
-          step={0.1}
-          data-setting-id='settings.layout.lineSpacing'
-        />
-        {langCode !== 'zh' && (
-          <NumberInput
-            label={_('Word Spacing')}
-            value={wordSpacing}
-            onChange={setWordSpacing}
-            disabled={useBookLayout}
-            min={-4}
-            max={8}
-            step={0.5}
-            data-setting-id='settings.layout.wordSpacing'
+      <BoxedList title={_('Page')} data-setting-id='settings.layout.pageMargins'>
+        <SettingsRow label={_('Page Spread')}>
+          <SettingsSelect
+            ariaLabel={_('Page Spread')}
+            value={spreadMode}
+            onChange={(e) => {
+              const next = e.target.value as 'auto' | 'none';
+              setSpreadMode(next);
+              view?.renderer.setAttribute('spread', next);
+              void saveViewSettings(envConfig, bookKey, 'spreadMode', next, true, true);
+            }}
+            options={[
+              { value: 'none', label: _('Single Page') },
+              { value: 'auto', label: _('Double Page (Auto)') },
+            ]}
           />
-        )}
-        <NumberInput
-          label={_('Letter Spacing')}
-          value={letterSpacing}
-          onChange={setLetterSpacing}
-          disabled={useBookLayout}
-          min={-2}
-          max={4}
-          step={0.5}
-          data-setting-id='settings.layout.letterSpacing'
-        />
-        <NumberInput
-          label={_('Text Indent')}
-          value={textIndent}
-          onChange={setTextIndent}
-          disabled={useBookLayout}
-          min={-2}
-          max={4}
-          step={1}
-          data-setting-id='settings.layout.paragraphIndent'
+        </SettingsRow>
+        <SettingsRow label={_('Zoom Fit')}>
+          <SettingsSelect
+            ariaLabel={_('Zoom Fit')}
+            value={zoomMode}
+            onChange={(e) => {
+              const next = e.target.value as 'fit-page' | 'fit-width' | 'fit-height';
+              setZoomMode(next);
+              view?.renderer.setAttribute('zoom', next);
+              void saveViewSettings(envConfig, bookKey, 'zoomMode', next, true, true);
+            }}
+            options={[
+              { value: 'fit-page', label: _('Fit Page') },
+              { value: 'fit-width', label: _('Fit Width') },
+              { value: 'fit-height', label: _('Fit Height') },
+            ]}
+          />
+        </SettingsRow>
+        <SettingsSwitchRow
+          label={_('Trim Margins')}
+          checked={trimMargins}
+          onChange={handleToggleTrimMargins}
         />
         <SettingsSwitchRow
-          label={_('Full Justification')}
-          checked={fullJustification}
-          disabled={useBookLayout}
-          onChange={() => setFullJustification(!fullJustification)}
-          data-setting-id='settings.layout.fullJustification'
+          label={_('Split Wide Pages')}
+          checked={splitWidePages}
+          onChange={() => {
+            const next = !splitWidePages;
+            setSplitWidePages(next);
+            void saveViewSettings(envConfig, bookKey, 'splitWidePages', next, false, true);
+          }}
         />
-        <SettingsSwitchRow
-          label={_('Hyphenation')}
-          checked={hyphenation}
-          disabled={useBookLayout}
-          onChange={() => setHyphenation(!hyphenation)}
-          data-setting-id='settings.layout.hyphenation'
-        />
-        <SettingsSwitchRow
-          label={_('Remove Blank Lines')}
-          description={_('Hide empty lines between paragraphs in this book.')}
-          checked={removeBlankLines}
-          disabled={!bookData?.book || bookData.isFixedLayout}
-          onChange={() => setRemoveBlankLines(!removeBlankLines)}
-          data-setting-id='settings.layout.removeBlankLines'
+        <NavigationRow
+          title={_('Margins & Columns')}
+          onClick={() => setLayoutSubPage('page-advanced')}
         />
       </BoxedList>
 
-      <BoxedList title={_('Page')} data-setting-id='settings.layout.pageMargins'>
-        <NumberInput
-          label={_('Top Margin (px)')}
-          value={showHeader && !isVertical ? marginTopPx : compactMarginTopPx}
-          onChange={showHeader && !isVertical ? setMarginTopPx : setCompactMarginTopPx}
-          min={
-            showHeader && !isVertical
-              ? Math.max(0, Math.round((16 - gridInsets.top) / 4) * 4) - gridInsets.top
-              : 0
-          }
-          max={144}
-          step={4}
-        />
-        <NumberInput
-          label={_('Bottom Margin (px)')}
-          value={showFooter && !isVertical ? marginBottomPx : compactMarginBottomPx}
-          onChange={showFooter && !isVertical ? setMarginBottomPx : setCompactMarginBottomPx}
-          min={
-            showFooter && !isVertical
-              ? Math.max(0, Math.round((16 - gridInsets.bottom) / 4) * 4) - gridInsets.bottom
-              : 0
-          }
-          max={144}
-          step={4}
-        />
-        <NumberInput
-          label={_('Left Margin (px)')}
-          value={showFooter && isVertical ? marginLeftPx : compactMarginLeftPx}
-          onChange={showFooter && isVertical ? setMarginLeftPx : setCompactMarginLeftPx}
-          min={0}
-          max={144}
-          step={4}
-        />
-        <NumberInput
-          label={_('Right Margin (px)')}
-          value={showHeader && isVertical ? marginRightPx : compactMarginRightPx}
-          onChange={showHeader && isVertical ? setMarginRightPx : setCompactMarginRightPx}
-          min={0}
-          max={144}
-          step={4}
-        />
-        <NumberInput
-          label={_('Additional Margin (%)')}
-          value={gapPercent}
-          onChange={setGapPercent}
-          min={0}
-          max={30}
-          data-setting-id='settings.layout.pageGap'
-        />
-        <NumberInput
-          label={_('Column Gap (px)')}
-          value={columnGapPx}
-          onChange={setColumnGapPx}
-          min={0}
-          max={200}
-          step={4}
-          disabled={isVertical}
-          data-setting-id='settings.layout.columnGap'
-        />
-        <NumberInput
-          label={_('Maximum Number of Columns')}
-          value={maxColumnCount}
-          onChange={setMaxColumnCount}
-          min={1}
-          max={4}
-          data-setting-id='settings.layout.maxColumnCount'
-        />
-        <NumberInput
-          label={viewSettings.vertical ? _('Maximum Column Height') : _('Maximum Column Width')}
-          value={maxInlineSize}
-          onChange={setMaxInlineSize}
-          disabled={false}
-          min={200}
-          max={9999}
-          step={50}
-          data-setting-id='settings.layout.maxInlineSize'
-        />
-        <NumberInput
-          label={viewSettings.vertical ? _('Maximum Column Width') : _('Maximum Column Height')}
-          value={maxBlockSize}
-          onChange={setMaxBlockSize}
-          disabled={false}
-          min={400}
-          max={9999}
-          step={50}
-          data-setting-id='settings.layout.maxBlockSize'
-        />
-      </BoxedList>
+      {!bookData?.isFixedLayout && (
+        <BoxedList title={_('Paragraph')}>
+          <SettingsSwitchRow
+            label={_('Use Book Layout')}
+            checked={useBookLayout}
+            onChange={() => setUseBookLayout(!useBookLayout)}
+            data-setting-id='settings.layout.useBookLayout'
+          />
+          {!useBookLayout && (
+            <>
+              <NumberInput
+                label={_('Line Spacing')}
+                value={lineHeight}
+                onChange={setLineHeight}
+                min={1.0}
+                max={3.0}
+                step={0.1}
+                data-setting-id='settings.layout.lineSpacing'
+              />
+              <NumberInput
+                label={_('Paragraph Margin')}
+                value={paragraphMargin}
+                onChange={setParagraphMargin}
+                min={0}
+                max={4}
+                step={0.1}
+                data-setting-id='settings.layout.paragraphMargin'
+              />
+              <SettingsRow
+                label={_('Text Alignment')}
+                data-setting-id='settings.layout.fullJustification'
+              >
+                <SettingsSelect
+                  ariaLabel={_('Text Alignment')}
+                  value={fullJustification ? 'justify' : 'left'}
+                  onChange={(e) => setFullJustification(e.target.value === 'justify')}
+                  options={[
+                    { value: 'justify', label: _('Justified') },
+                    { value: 'left', label: _('Align Left') },
+                  ]}
+                />
+              </SettingsRow>
+              <NavigationRow
+                title={_('Advanced Typography')}
+                onClick={() => setLayoutSubPage('paragraph-advanced')}
+              />
+            </>
+          )}
+        </BoxedList>
+      )}
 
       <BoxedList title={_('Header & Footer')} data-setting-id='settings.layout.showHeader'>
         <SettingsSwitchRow
@@ -822,180 +1231,35 @@ const LayoutPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRese
           onChange={() => setShowFooter(!showFooter)}
           data-setting-id='settings.layout.showFooter'
         />
-        <SettingsSwitchRow
-          label={_('Remaining Time')}
-          checked={showRemainingTime}
-          disabled={!showFooter}
-          onChange={() => setShowRemainingTime(!showRemainingTime)}
-        />
-        <SettingsSwitchRow
-          label={_('Remaining Pages')}
-          checked={showRemainingPages}
-          disabled={!showFooter}
-          onChange={() => setShowRemainingPages(!showRemainingPages)}
-        />
-        <SettingsSwitchRow
-          label={_('Reading Progress')}
-          checked={showProgressInfo}
-          disabled={!showFooter}
-          onChange={() => setShowProgressInfo(!showProgressInfo)}
-        />
-        <SettingsRow
-          label={_('Reading Progress Style')}
-          data-setting-id='settings.layout.progressDisplay'
-        >
-          <SettingsSelect
-            value={progressStyle}
-            onChange={(e) => setProgressStyle(e.target.value as 'percentage' | 'fraction')}
-            ariaLabel={_('Reading Progress Style')}
-            options={[
-              { value: 'fraction', label: _('Page Number') },
-              { value: 'percentage', label: _('Percentage') },
-              { value: 'reference', label: _('Reference Pages') },
-            ]}
-            disabled={!showProgressInfo}
-          />
-        </SettingsRow>
-        {progressStyle === 'reference' && !bookData?.bookDoc?.pageList?.length && (
-          <NumberInput
-            label={_('Reference Page Count')}
-            value={referencePageCount}
-            onChange={setReferencePageCount}
-            disabled={!showProgressInfo}
-            min={0}
-            max={10000}
-            data-setting-id='settings.layout.referencePageCount'
-          />
-        )}
-        {isVertical && getUserLang() === 'zh' && (
-          <SettingsSwitchRow
-            label={_('Chinese Numerals')}
-            checked={chineseNumerals}
-            disabled={!showFooter}
-            onChange={() => setChineseNumerals(!chineseNumerals)}
-          />
-        )}
-        <SettingsSwitchRow
-          label={_('Progress Bar')}
-          checked={showStickyProgressBar}
-          disabled={!showFooter}
-          onChange={() => setShowStickyProgressBar(!showStickyProgressBar)}
-          data-setting-id='settings.layout.showStickyProgressBar'
-        />
-        <SettingsSwitchRow
-          label={_('Solid Footer in Scrolled Mode')}
-          checked={solidScrolledFooter}
-          disabled={!showFooter}
-          onChange={() => setSolidScrolledFooter(!solidScrolledFooter)}
-          data-setting-id='settings.layout.solidScrolledFooter'
-        />
-        <SettingsSwitchRow
-          label={_('Current Time')}
-          checked={showCurrentTime}
-          disabled={!showFooter}
-          onChange={() => setShowCurrentTime(!showCurrentTime)}
-        />
-        {showCurrentTime && (
-          <SettingsSwitchRow
-            label={_('Use 24 Hour Clock')}
-            checked={use24HourClock}
-            disabled={!showFooter}
-            onChange={() => setUse24HourClock(!use24HourClock)}
-          />
-        )}
-        <SettingsSwitchRow
-          label={_('Battery Status')}
-          checked={showCurrentBatteryStatus}
-          disabled={!showFooter}
-          onChange={() => setShowCurrentBatteryStatus(!showCurrentBatteryStatus)}
-        />
-        <SettingsSwitchRow
-          label={_('Battery Percentage')}
-          checked={showBatteryPercentage}
-          disabled={!showFooter || !showCurrentBatteryStatus}
-          onChange={() => setShowBatteryPercentage(!showBatteryPercentage)}
-        />
-        <NumberInput
-          label={_('Font Size')}
-          value={headerFooterFontSize}
-          onChange={setHeaderFooterFontSize}
-          min={8}
-          max={24}
-          data-setting-id='settings.layout.headerFooterFontSize'
-        />
-        {/* Swatch and select are siblings, not nested together in a wrapper:
-            the select's own `max-w-[60%]` resolves against its containing
-            block, so a shared wrapper shrinks it until the labels truncate.
-            `ms-auto` collapses the free space the row's `justify-between`
-            would otherwise put in front of the swatch, so swatches line up
-            across rows instead of following each label's width. */}
-        <SettingsRow label={_('Text Color')}>
-          {isHexColor(headerFooterTextColor) && (
-            <div className='ms-auto'>
-              <ColorInput
-                label={_('Text Color')}
-                value={headerFooterTextColor}
-                onChange={(color) => {
-                  setLastTextColor(color);
-                  setHeaderFooterTextColor(color);
-                }}
-                pickerPosition='right'
-              />
-            </div>
-          )}
-          <SettingsSelect
-            value={isHexColor(headerFooterTextColor) ? 'custom' : 'auto'}
-            onChange={(e) =>
-              setHeaderFooterTextColor(e.target.value === 'custom' ? lastTextColor : '')
-            }
-            ariaLabel={_('Text Color')}
-            options={[
-              { value: 'auto', label: _('Auto') },
-              { value: 'custom', label: _('Custom') },
-            ]}
-          />
-        </SettingsRow>
-        <SettingsRow
-          label={_('Background Color')}
-          data-setting-id='settings.layout.headerFooterBackground'
-        >
-          {isHexColor(headerFooterBackground) && (
-            <div className='ms-auto'>
-              <ColorInput
-                label={_('Background Color')}
-                value={headerFooterBackground}
-                onChange={(color) => {
-                  setLastBgColor(color);
-                  setHeaderFooterBackground(color);
-                }}
-                pickerPosition='right'
-              />
-            </div>
-          )}
-          <SettingsSelect
-            value={isHexColor(headerFooterBackground) ? 'custom' : headerFooterBackground}
-            onChange={(e) =>
-              setHeaderFooterBackground(e.target.value === 'custom' ? lastBgColor : e.target.value)
-            }
-            ariaLabel={_('Background Color')}
-            options={[
-              { value: 'auto', label: _('Auto') },
-              { value: 'none', label: _('None') },
-              { value: 'custom', label: _('Custom') },
-            ]}
-          />
-        </SettingsRow>
-        {isHexColor(headerFooterBackground) && (
-          <NumberInput
-            label={_('Opacity')}
-            value={headerFooterBgOpacity}
-            onChange={setHeaderFooterBgOpacity}
-            min={0.1}
-            max={1}
-            step={0.05}
+        {(showHeader || showFooter) && (
+          <NavigationRow
+            title={_('Customize Header & Footer')}
+            onClick={() => setLayoutSubPage('header-footer')}
           />
         )}
       </BoxedList>
+
+      <BoxedList>
+        <NavigationRow
+          title={_('Layout by Format')}
+          status={
+            layoutExceptionCount > 0
+              ? _('{{count}} formats', { count: layoutExceptionCount })
+              : _('Global')
+          }
+          onClick={() => setLayoutSubPage('format-exceptions')}
+        />
+      </BoxedList>
+
+      <div className='flex justify-end px-1'>
+        <button
+          type='button'
+          onClick={handleReset}
+          className='btn btn-ghost btn-sm text-base-content/70 hover:text-error min-h-9 font-normal'
+        >
+          {_('Reset Settings')}
+        </button>
+      </div>
     </div>
   );
 };

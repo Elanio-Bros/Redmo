@@ -469,6 +469,7 @@ const Dialog: React.FC<DialogProps> = ({
     'aria-hidden': !isOpen,
     className: clsx(
       'modal sm:min-w-90 z-50 h-full w-full items-start! bg-transparent! sm:w-full sm:items-center!',
+      appService?.hasWindowBar && 'top-11! h-[calc(100%-2.75rem)]!',
       className,
     ),
   };
@@ -480,6 +481,7 @@ const Dialog: React.FC<DialogProps> = ({
         captureBlocking={isOpen}
         className={clsx(
           'dialog-overlay z-10 bg-black/50 sm:bg-black/50',
+          appService?.hasWindowBar && 'top-11!',
           appService?.hasRoundedWindow && 'rounded-window',
           bgClassName,
         )}
@@ -563,7 +565,7 @@ const Dialog: React.FC<DialogProps> = ({
                 onClick={onClose}
                 disabled={!dismissible}
                 className={
-                  'bg-base-300/65 eink:bg-transparent btn btn-ghost btn-circle ms-auto hidden h-6 min-h-6 w-6 focus:outline-hidden sm:flex'
+                  'bg-base-300/65 eink:bg-transparent btn btn-ghost btn-circle ms-auto flex h-7 min-h-7 w-7 focus:outline-hidden sm:h-6 sm:min-h-6 sm:w-6'
                 }
               >
                 <svg

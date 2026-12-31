@@ -2,13 +2,12 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type Ref,
 } from 'react';
-import { createPortal } from 'react-dom';
+import clsx from 'clsx';
 import dayjs from 'dayjs';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -19,18 +18,28 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
-import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from '@dnd-kit/sortable';
+import {
+  SortableContext,
+  arrayMove,
+  verticalListSortingStrategy,
+  useSortable,
+} from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
   MdAdd,
   MdArrowBackIosNew,
+  MdChevronLeft,
+  MdChevronRight,
   MdClose,
   MdCollectionsBookmark,
+  MdDragIndicator,
   MdEdit,
   MdHistory,
   MdHeadphones,
+  MdMenu,
   MdPodcasts,
   MdLibraryBooks,
+  MdMoreHoriz,
   MdRssFeed,
   MdTaskAlt,
 } from 'react-icons/md';
@@ -55,12 +64,23 @@ import { useEnsureSettingsLoaded } from '@/hooks/useEnsureSettingsLoaded';
 import { useEnv } from '@/context/EnvContext';
 import { eventDispatcher } from '@/utils/event';
 import {
+  METADATA_SORT_BY_ORDER,
   getGlobalBookshelfSort,
   resolveBookshelfMetadataSort,
   resolveBookshelfSort,
+  resolveLibrarySortOrder,
 } from '@/services/bookshelves/sorting';
 import { resolveBookshelfGroupBy } from '@/services/bookshelves/grouping';
-import { ensureLibraryGroupByType, isCalibreGroupBy } from '../utils/libraryUtils';
+import {
+  ensureLibraryGroupByType,
+  getCalibreGroupColumns,
+  isCalibreGroupBy,
+} from '../utils/libraryUtils';
+import {
+  LibraryMetadataSortByType,
+  LibrarySortByType,
+  LibrarySortCriterion,
+} from '@/types/settings';
 import {
   bookshelfName,
   resolveBookshelfLayout,
@@ -83,23 +103,33 @@ import { saveBookshelfDraft } from '@/services/bookshelves/persistence';
 import { discoverBookshelfFields } from '@/services/bookshelves/fields';
 import { evaluateBookshelves, matchBookshelves } from '@/services/bookshelves/evaluate';
 import { presentBookshelf } from '@/services/bookshelves/presentation';
-import type { BookshelfDefinition, BookshelfSort } from '@/types/bookshelf';
+import type { BookshelfDefinition } from '@/types/bookshelf';
 import BookshelfFilterEditor from './BookshelfFilterEditor';
 import BookshelfStream, { type ShelfSection } from './BookshelfStream';
 import BookshelfItem from './BookshelfItem';
 import OPDSShelfItem, { createOPDSShelfBooks, getOPDSShelfURL } from './OPDSShelfItem';
+import SortPriorityList from './SortPriorityList';
 
 const noop = () => {};
 const noopAsync = async () => false;
-function BookshelfTab({
+
+const MANAGE_SIDEBAR_WIDTH_KEY = 'fork-manage-bookshelves-sidebar-width';
+const MANAGE_SIDEBAR_COLLAPSED_KEY = 'fork-manage-bookshelves-sidebar-collapsed';
+const MIN_MANAGE_SIDEBAR_PX = 180;
+const MAX_MANAGE_SIDEBAR_PX = 400;
+const DEFAULT_MANAGE_SIDEBAR_PX = 240;
+
+function BookshelfSidebarRow({
   shelf,
   selected,
+  compact,
   onSelect,
   onMove,
   onRename,
 }: {
   shelf: BookshelfDefinition;
   selected: boolean;
+  compact: boolean;
   onSelect: () => void;
   onMove: (direction: number) => void;
   onRename: (name: string) => void;
@@ -149,14 +179,20 @@ function BookshelfTab({
     <div
       ref={setNodeRef}
       data-bookshelf-control
-      className={`eink-bordered flex h-11 max-w-full shrink-0 items-center rounded-lg sm:max-w-64 ${selected ? 'bg-base-200' : ''}`}
-      style={{ transform: CSS.Translate.toString(transform), zIndex: isDragging ? 1 : undefined }}
+      className={clsx(
+        'group eink-bordered flex min-h-10 w-full items-center gap-1 rounded-lg transition-colors',
+        selected
+          ? 'bg-primary/15 text-primary font-semibold'
+          : 'text-base-content/85 hover:bg-base-300/60',
+        isDragging && 'bg-base-200 shadow-md',
+      )}
+      style={{ transform: CSS.Translate.toString(transform), zIndex: isDragging ? 20 : undefined }}
     >
-      {editing ? (
+      {editing && !compact ? (
         <input
           ref={inputRef}
           aria-label={_('Bookshelf name')}
-          className='input eink-bordered h-11 w-52 min-w-0 text-sm font-semibold'
+          className='input input-sm eink-bordered bg-base-100 text-base-content h-10 w-full min-w-0 text-sm font-semibold'
           maxLength={120}
           value={editName}
           onChange={(e) => setEditName(e.target.value)}
@@ -178,52 +214,54 @@ function BookshelfTab({
             {...attributes}
             {...listeners}
             aria-pressed={selected}
-            aria-keyshortcuts='F2 Alt+ArrowLeft Alt+ArrowRight'
+            aria-keyshortcuts='F2 Alt+ArrowUp Alt+ArrowDown'
             data-bookshelf-tab={shelf.id}
             title={
               shelf.enabled
                 ? _('{{name}} · Drag to reorder', { name })
                 : _('{{name}} (disabled) · Drag to reorder', { name })
             }
-            className={`btn btn-ghost h-11 min-h-11 min-w-0 cursor-grab touch-pan-x select-none focus-visible:ring-2 focus-visible:ring-base-content/15 active:cursor-grabbing flex-1 px-3 ${selected ? 'eink:underline eink:underline-offset-4 max-sm:w-11 max-sm:flex-none max-sm:px-0' : 'group-data-[collapsed=true]/bookshelf-tabs:w-11 group-data-[collapsed=true]/bookshelf-tabs:flex-none group-data-[collapsed=true]/bookshelf-tabs:px-0'}`}
+            className={clsx(
+              'flex min-h-10 min-w-0 flex-1 cursor-grab touch-pan-y select-none items-center gap-2 rounded-lg px-2 py-2 text-start text-sm active:cursor-grabbing',
+              'focus-visible:ring-base-content/20 focus-visible:outline-hidden focus-visible:ring-2',
+              compact && 'justify-center px-0',
+              !shelf.enabled && 'opacity-50 eink:opacity-100',
+            )}
             onClick={onSelect}
-            onDoubleClick={rename}
+            onDoubleClick={!compact ? rename : undefined}
             onTouchStartCapture={(e) => {
               listeners?.['onTouchStart']?.(e);
               e.stopPropagation();
             }}
             onKeyDownCapture={(e) => {
-              if (e.key === 'F2') rename();
-              else if (e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
-                const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
-                onMove((e.key === 'ArrowRight' ? 1 : -1) * (rtl ? -1 : 1));
+              if (e.key === 'F2' && !compact) rename();
+              else if (e.altKey && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
+                onMove(e.key === 'ArrowDown' ? 1 : -1);
               } else return;
               e.preventDefault();
               e.stopPropagation();
             }}
           >
-            <Icon
-              aria-hidden
-              className={`h-5 w-5 shrink-0 ${shelf.enabled ? '' : 'opacity-50 eink:opacity-100'}`}
-            />
-            <span
-              className={
-                selected
-                  ? // Phones title the dialog with it instead.
-                    'truncate max-sm:sr-only'
-                  : 'truncate group-data-[collapsed=true]/bookshelf-tabs:sr-only'
-              }
-            >
-              {name}
-            </span>
+            {!compact && (
+              <MdDragIndicator
+                aria-hidden
+                className='text-base-content/35 h-4 w-4 shrink-0 opacity-60 group-hover:opacity-100'
+              />
+            )}
+            <Icon aria-hidden className='h-5 w-5 shrink-0' />
+            {!compact && (
+              <span className='min-w-0 flex-1 truncate' dir='auto'>
+                {name}
+              </span>
+            )}
             {!shelf.enabled && <span className='sr-only'>({_('Disabled')})</span>}
           </button>
-          {selected && (
+          {selected && !compact && (
             <button
               type='button'
               aria-label={_('Rename bookshelf')}
               title={_('Rename bookshelf')}
-              className='btn btn-ghost h-11 min-h-11 w-11 shrink-0 px-0 focus-visible:ring-2 focus-visible:ring-base-content/15'
+              className='btn btn-ghost h-8 min-h-8 w-8 shrink-0 px-0 focus-visible:ring-2 focus-visible:ring-base-content/15'
               onClick={rename}
             >
               <MdEdit aria-hidden className='h-4 w-4' />
@@ -255,11 +293,11 @@ export interface BookshelvesEditorHandle {
 }
 export function BookshelvesEditor({
   ref,
-  tabsSlot,
+  initialShelfId,
   onShowCatalogs,
 }: {
   ref?: Ref<BookshelvesEditorHandle>;
-  // The dialog header, where the shelf tabs stand in for a title.
+  initialShelfId?: string | null;
   tabsSlot?: HTMLElement | null;
   onShowCatalogs?: () => void;
 }) {
@@ -283,6 +321,9 @@ export function BookshelvesEditor({
   const [base] = useState(() => readBookshelves(settings));
   const [draft, setDraft] = useState(base);
   const [selectedId, setSelectedId] = useState(() => {
+    if (initialShelfId && base.some((shelf) => shelf.id === initialShelfId)) {
+      return initialShelfId;
+    }
     const lastTab = localStorage.getItem('lastBookshelfTab');
     return base.find((shelf) => shelf.id === lastTab)?.id ?? base[0]!.id;
   });
@@ -304,34 +345,76 @@ export function BookshelvesEditor({
     setSelectedId((id) => draft.find((shelf) => shelf.id === editBookshelfId)?.id ?? id);
     clearWidgetRequestParams(router, searchParams);
   }, [draft, editBookshelfId, widgetRequestNonce]);
-  const tabsRef = useRef<HTMLDivElement>(null);
-  const statusRef = useRef<HTMLDivElement>(null);
-  const tabLabels = draft.map((s) => s.name || _(bookshelfName(s))).join('\0');
-  useLayoutEffect(() => {
-    const tabs = tabsRef.current;
-    const status = statusRef.current;
-    if (!tabs || !status) return;
-    const controls = Array.from(tabs.querySelectorAll<HTMLElement>('[data-bookshelf-control]'));
-    const measure = () => {
-      // Measure the expanded tabs before paint, even when currently collapsed.
-      tabs.dataset['collapsed'] = 'false';
-      const gap = parseFloat(getComputedStyle(tabs).columnGap) || 0;
-      const spacerStyle = getComputedStyle(tabs.firstElementChild!);
-      const spacerWidth =
-        spacerStyle.display === 'none' ? 0 : parseFloat(spacerStyle.minWidth) || 0;
-      const required =
-        controls.reduce((width, tab) => width + tab.getBoundingClientRect().width, 0) +
-        gap * controls.length +
-        parseFloat(getComputedStyle(status).minWidth) +
-        (spacerWidth ? spacerWidth + gap : 0);
-      tabs.dataset['collapsed'] = String(required > tabs.clientWidth);
+  const sidebarRef = useRef<HTMLDivElement>(null);
+  const [sidebarWidthPx, setSidebarWidthPx] = useState<number>(() => {
+    if (typeof window === 'undefined') return DEFAULT_MANAGE_SIDEBAR_PX;
+    const raw = Number(window.localStorage?.getItem(MANAGE_SIDEBAR_WIDTH_KEY));
+    return Number.isFinite(raw) && raw >= MIN_MANAGE_SIDEBAR_PX && raw <= MAX_MANAGE_SIDEBAR_PX
+      ? raw
+      : DEFAULT_MANAGE_SIDEBAR_PX;
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage?.getItem(MANAGE_SIDEBAR_COLLAPSED_KEY) === 'true';
+  });
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const [mobileShelvesOpen, setMobileShelvesOpen] = useState(false);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage?.setItem(MANAGE_SIDEBAR_COLLAPSED_KEY, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const startSidebarResize = (
+    event: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>,
+  ) => {
+    event.preventDefault();
+    const startX = 'touches' in event ? event.touches[0]!.clientX : event.clientX;
+    const startWidth = sidebarWidthPx;
+    const rtl =
+      typeof document !== 'undefined' && getComputedStyle(document.documentElement).direction === 'rtl';
+    const maxPx = Math.min(MAX_MANAGE_SIDEBAR_PX, Math.round(window.innerWidth * 0.45));
+    let latestWidth = startWidth;
+    setIsResizingSidebar(true);
+
+    const onMove = (moveEvent: MouseEvent | TouchEvent) => {
+      const clientX =
+        'touches' in moveEvent ? moveEvent.touches[0]!.clientX : moveEvent.clientX;
+      const delta = rtl ? startX - clientX : clientX - startX;
+      latestWidth = Math.max(
+        MIN_MANAGE_SIDEBAR_PX,
+        Math.min(maxPx, Math.round(startWidth + delta)),
+      );
+      setSidebarWidthPx(latestWidth);
     };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(tabs);
-    controls.forEach((control) => observer.observe(control));
-    return () => observer.disconnect();
-  }, [tabLabels, selectedId]);
+
+    const onEnd = () => {
+      setIsResizingSidebar(false);
+      try {
+        window.localStorage?.setItem(MANAGE_SIDEBAR_WIDTH_KEY, String(latestWidth));
+      } catch {
+        // Ignore storage errors
+      }
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onEnd);
+      window.removeEventListener('touchmove', onMove);
+      window.removeEventListener('touchend', onEnd);
+      window.removeEventListener('touchcancel', onEnd);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onEnd);
+    window.addEventListener('touchmove', onMove, { passive: true });
+    window.addEventListener('touchend', onEnd);
+    window.addEventListener('touchcancel', onEnd);
+  };
   const [debounced, setDebounced] = useState(draft);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -373,13 +456,34 @@ export function BookshelvesEditor({
   const handlePreviewScrollerRef = useCallback((element: HTMLElement | Window | null) => {
     setPreviewScroller(element instanceof HTMLElement ? element : null);
   }, []);
-  const resetButtonRef = useRef<HTMLButtonElement>(null);
-  const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const actionsButtonRef = useRef<HTMLSpanElement>(null);
+  const [renamingInHeader, setRenamingInHeader] = useState(false);
+  const [headerEditName, setHeaderEditName] = useState('');
+  const headerRenameInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    setRenamingInHeader(false);
+  }, [selectedId]);
+  useEffect(() => {
+    if (renamingInHeader) {
+      headerRenameInputRef.current?.focus();
+      headerRenameInputRef.current?.select();
+    }
+  }, [renamingInHeader]);
+  const startHeaderRename = () => {
+    setHeaderEditName(tabName(selectedId));
+    setRenamingInHeader(true);
+  };
+  const finishHeaderRename = () => {
+    const value = headerEditName.trim();
+    const currentName = tabName(selectedId);
+    if (value !== currentName && (value || isBuiltinBookshelf(selectedId))) {
+      update({ name: value });
+    }
+    setRenamingInHeader(false);
+  };
   const cancelConfirmation = (focus?: HTMLElement | null) => {
     setConfirmation(null);
-    (
-      focus ?? (confirmation?.action === 'reset' ? resetButtonRef : deleteButtonRef).current
-    )?.focus();
+    (focus ?? actionsButtonRef.current)?.focus();
   };
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -470,7 +574,6 @@ export function BookshelvesEditor({
     setError('');
     setDraft((shelves) => shelves.map((s) => (s.id === selectedId ? { ...s, ...patch } : s)));
   };
-  const sort = (patch: Partial<BookshelfSort>) => update({ sort: { ...selected.sort, ...patch } });
   const move = (id: string, target: number) => {
     const index = draft.findIndex((s) => s.id === id);
     if (index < 0 || target < 0 || target >= draft.length) return;
@@ -531,9 +634,54 @@ export function BookshelvesEditor({
       void flush();
     };
   }, [flush]);
-  const sortOptions = Object.entries(BOOKSHELF_SORT_LABELS)
-    .filter(([value]) => value !== 'size')
-    .map(([value, label]) => ({ value, label: _(label) }));
+  const sortLabels = Object.fromEntries(
+    METADATA_SORT_BY_ORDER.map((value) => [value, _(BOOKSHELF_SORT_LABELS[value])]),
+  ) as Record<LibraryMetadataSortByType, string>;
+  const calibreGroupByOptions = useMemo(() => getCalibreGroupColumns(library), [library]);
+  const shelfPriorityOrder = useMemo(
+    () =>
+      resolveLibrarySortOrder(
+        settings,
+        selectedSort,
+        useGlobalSort ? searchParams : null,
+        useGlobalSort ? undefined : selected.sortOrder,
+      ),
+    [settings, selectedSort, useGlobalSort, searchParams, selected.sortOrder],
+  );
+  const applyShelfSortOrder = (next: LibrarySortCriterion[]) => {
+    const [primary, secondary] = next;
+    if (!primary) return;
+    update({
+      useGlobalSort: false,
+      sort: {
+        by: primary.by,
+        ascending: primary.ascending,
+        thenBy: secondary ? secondary.by : 'none',
+        thenAscending: secondary ? secondary.ascending : true,
+      },
+      sortOrder: next,
+    });
+  };
+  const toggleShelfCustomSort = () => {
+    if (selectedSort.by === LibrarySortByType.Custom) {
+      applyShelfSortOrder(shelfPriorityOrder);
+      return;
+    }
+    update({
+      useGlobalSort: false,
+      customSortFallback:
+        selected.sort.by !== LibrarySortByType.Custom
+          ? selected.sort
+          : selected.customSortFallback,
+      sort: { ...selected.sort, by: LibrarySortByType.Custom },
+    });
+  };
+  const toggleShelfSortDirection = (by: LibraryMetadataSortByType) => {
+    const next = shelfPriorityOrder.map((c) =>
+      c.by === by ? { ...c, ascending: !c.ascending } : c,
+    );
+    applyShelfSortOrder(next);
+  };
   const renderPreview = useCallback<React.ComponentProps<typeof BookshelfStream>['renderItem']>(
     (item, mode, shelf) => {
       const book = shelf.opds && 'hash' in item && item;
@@ -582,75 +730,130 @@ export function BookshelvesEditor({
     setDraft(insertBookshelf(draft, shelf));
     setSelectedId(shelf.id);
   };
-  const tabs = (
-    <div
-      ref={tabsRef}
-      className='group/bookshelf-tabs bg-base-100 z-20 flex min-w-0 shrink-0 basis-full flex-wrap items-center justify-center gap-2 py-2 sm:grow sm:basis-0'
-      role='group'
-      aria-label={_('Bookshelves')}
-    >
-      <div aria-hidden className='hidden min-w-16 flex-1 sm:block' />
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        accessibility={{
-          announcements: {
-            onDragStart: ({ active }) => _('Picked up {{name}}.', { name: tabName(active.id) }),
-            onDragOver: ({ active, over }) =>
-              over
-                ? _('{{name}}: position {{position}}.', {
-                    name: tabName(active.id),
-                    position: draft.findIndex((s) => s.id === over.id) + 1,
-                  })
-                : undefined,
-            onDragEnd: ({ active }) => _('Dropped {{name}}.', { name: tabName(active.id) }),
-            onDragCancel: () => _('Reordering cancelled.'),
-          },
-          screenReaderInstructions: {
-            draggable: _(
-              'Drag to reorder, or use Alt + Left or Right arrow keys. Press F2 to rename.',
-            ),
-          },
-        }}
-        onDragEnd={({ active, over }) => {
-          if (over && active.id !== over.id)
-            move(
-              String(active.id),
-              draft.findIndex((s) => s.id === over.id),
-            );
-        }}
+  const renderSidebarBody = (compact: boolean, isMobileDrawer: boolean) => (
+    <div ref={isMobileDrawer ? undefined : sidebarRef} className='flex h-full min-h-0 flex-col'>
+      <div
+        className={clsx(
+          'border-base-300/60 flex h-11 shrink-0 items-center border-b px-2.5',
+          compact ? 'justify-center' : 'justify-between',
+        )}
       >
-        <SortableContext items={draft.map((s) => s.id)} strategy={rectSortingStrategy}>
-          {draft.map((s, index) => (
-            <BookshelfTab
-              key={s.id}
-              shelf={s}
-              selected={s.id === selectedId}
-              onSelect={() => setSelectedId(s.id)}
-              onMove={(direction) => move(s.id, index + direction)}
-              onRename={(name) =>
-                setDraft((shelves) =>
-                  shelves.map((current) => (current.id === s.id ? { ...current, name } : current)),
-                )
-              }
-            />
-          ))}
-        </SortableContext>
-      </DndContext>
-      <div data-bookshelf-control className='shrink-0'>
+        {!compact && (
+          <span className='text-base-content/75 truncate text-xs font-semibold uppercase tracking-wider'>
+            {_('Bookshelves')}
+          </span>
+        )}
+        {isMobileDrawer ? (
+          <button
+            type='button'
+            onClick={() => setMobileShelvesOpen(false)}
+            aria-label={_('Close')}
+            className='btn btn-ghost btn-circle flex h-8 min-h-8 w-8 items-center justify-center p-0'
+          >
+            <MdClose aria-hidden className='h-4 w-4' />
+          </button>
+        ) : (
+          <button
+            type='button'
+            onClick={toggleSidebarCollapsed}
+            aria-label={compact ? _('Expand sidebar') : _('Collapse sidebar')}
+            title={compact ? _('Expand sidebar') : _('Collapse sidebar')}
+            className='btn btn-ghost btn-circle flex h-8 min-h-8 w-8 items-center justify-center p-0'
+          >
+            {compact ? (
+              <MdChevronRight aria-hidden className='h-5 w-5 rtl:-scale-x-100' />
+            ) : (
+              <MdChevronLeft aria-hidden className='h-5 w-5 rtl:-scale-x-100' />
+            )}
+          </button>
+        )}
+      </div>
+
+      <div
+        className='flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2'
+        role='group'
+        aria-label={_('Bookshelves')}
+      >
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          accessibility={{
+            announcements: {
+              onDragStart: ({ active }) => _('Picked up {{name}}.', { name: tabName(active.id) }),
+              onDragOver: ({ active, over }) =>
+                over
+                  ? _('{{name}}: position {{position}}.', {
+                      name: tabName(active.id),
+                      position: draft.findIndex((s) => s.id === over.id) + 1,
+                    })
+                  : undefined,
+              onDragEnd: ({ active }) => _('Dropped {{name}}.', { name: tabName(active.id) }),
+              onDragCancel: () => _('Reordering cancelled.'),
+            },
+            screenReaderInstructions: {
+              draggable: _(
+                'Drag to reorder, or use Alt + Up or Down arrow keys. Press F2 to rename.',
+              ),
+            },
+          }}
+          onDragEnd={({ active, over }) => {
+            if (over && active.id !== over.id)
+              move(
+                String(active.id),
+                draft.findIndex((s) => s.id === over.id),
+              );
+          }}
+        >
+          <SortableContext items={draft.map((s) => s.id)} strategy={verticalListSortingStrategy}>
+            {draft.map((s, index) => (
+              <BookshelfSidebarRow
+                key={s.id}
+                shelf={s}
+                selected={s.id === selectedId}
+                compact={compact}
+                onSelect={() => {
+                  setSelectedId(s.id);
+                  if (isMobileDrawer) setMobileShelvesOpen(false);
+                }}
+                onMove={(direction) => move(s.id, index + direction)}
+                onRename={(name) =>
+                  setDraft((shelves) =>
+                    shelves.map((current) =>
+                      current.id === s.id ? { ...current, name } : current,
+                    ),
+                  )
+                }
+              />
+            ))}
+          </SortableContext>
+        </DndContext>
+      </div>
+
+      <div className='border-base-300/60 shrink-0 border-t p-2'>
         <Dropdown
           label={_('Add bookshelf')}
-          className='dropdown-bottom dropdown-end'
-          buttonClassName='btn btn-ghost eink-bordered border-base-200 h-11 min-h-11 w-11 rounded-full border px-0 focus-visible:ring-2 focus-visible:ring-base-content/15'
-          toggleButton={<MdAdd aria-hidden className='h-5 w-5' />}
+          className='dropdown-top w-full'
+          buttonClassName={clsx(
+            'eink-bordered text-primary hover:bg-primary/10 flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
+            compact && 'justify-center px-0',
+          )}
+          toggleButton={
+            <>
+              <MdAdd aria-hidden className='h-5 w-5 shrink-0' />
+              {!compact && <span className='truncate'>{_('New bookshelf')}</span>}
+            </>
+          }
         >
-          <Menu className='dropdown-content no-triangle z-20 mt-2 w-72 shadow-2xl'>
+          <Menu className='dropdown-content no-triangle z-30 mb-2 w-64 shadow-2xl'>
             <MenuItem
               noIcon
               transient
               label={_('New bookshelf')}
               description={_('Books from your library')}
-              onClick={addBookshelf}
+              onClick={() => {
+                addBookshelf();
+                if (isMobileDrawer) setMobileShelvesOpen(false);
+              }}
             />
             <MenuItem
               noIcon
@@ -662,56 +865,168 @@ export function BookshelvesEditor({
           </Menu>
         </Dropdown>
       </div>
-      <div
-        ref={statusRef}
-        className='flex min-h-5 min-w-16 flex-1 basis-full items-center justify-end gap-2 text-end text-sm sm:basis-0'
-      >
-        <p
-          role={error || validation ? 'alert' : 'status'}
-          aria-label={_('Bookshelf status')}
-          className={error || validation ? 'text-error' : 'text-base-content/65'}
-        >
-          {error || validation || (saving ? _('Saving...') : savedNotice ? _('Saved') : '')}
-        </p>
-        {error && (
-          <button
-            type='button'
-            className='btn btn-ghost eink-bordered h-11 min-h-11'
-            onClick={() => void flush()}
-          >
-            {_('Retry')}
-          </button>
-        )}
-      </div>
     </div>
   );
+
   return (
-    <fieldset className='flex h-full min-h-0 min-w-0 flex-col gap-4'>
-      {tabsSlot
-        ? createPortal(
-            <>
-              <div className='pointer-events-none absolute inset-x-12 top-0 flex h-11 items-center justify-center sm:hidden'>
-                <span data-bookshelf-title className='line-clamp-1 text-center font-bold'>
-                  {tabName(selectedId)}
-                </span>
-              </div>
-              {tabs}
-            </>,
-            tabsSlot,
-          )
-        : tabs}
-      <div className='grid min-h-0 min-w-0 flex-1 grid-rows-2 gap-4 lg:grid-cols-2 lg:grid-rows-1 lg:gap-6'>
-        <OverlayScrollbarsComponent
-          role='region'
-          aria-label={_('Bookshelf settings')}
-          className='-me-4 h-full min-h-0 min-w-0'
-          options={{
-            overflow: { x: 'hidden', y: 'scroll' },
-            scrollbars: { autoHide: 'scroll', clickScroll: true },
-            showNativeOverlaidScrollbars: false,
-          }}
-          onTouchStart={(e) => e.stopPropagation()}
+    <fieldset className='flex h-full min-h-0 min-w-0 flex-col gap-3'>
+      {/* Sub-header: selected shelf title, mobile controls, status, and shelf actions menu */}
+      <div className='flex shrink-0 flex-wrap items-center justify-between gap-2'>
+        <div className='flex min-w-0 flex-1 items-center gap-2'>
+          <button
+            type='button'
+            onClick={() => setMobileShelvesOpen(true)}
+            aria-label={_('Bookshelves')}
+            className='btn btn-ghost btn-sm eink-bordered h-9 min-h-9 shrink-0 gap-1.5 px-2.5 md:hidden'
+          >
+            <MdMenu aria-hidden className='h-4 w-4' />
+            {!renamingInHeader && (
+              <span className='max-w-[160px] truncate'>{tabName(selectedId)}</span>
+            )}
+          </button>
+          {renamingInHeader ? (
+            <input
+              ref={headerRenameInputRef}
+              type='text'
+              aria-label={_('Bookshelf name')}
+              maxLength={120}
+              value={headerEditName}
+              onChange={(e) => setHeaderEditName(e.target.value)}
+              onBlur={finishHeaderRename}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  finishHeaderRename();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setRenamingInHeader(false);
+                }
+              }}
+              className='input input-sm eink-bordered bg-base-100 h-9 w-full max-w-xs min-w-0 text-sm font-semibold'
+            />
+          ) : (
+            <span
+              data-bookshelf-title
+              className='hidden truncate text-base font-semibold md:inline'
+              dir='auto'
+            >
+              {tabName(selectedId)}
+            </span>
+          )}
+        </div>
+
+        <div className='flex shrink-0 items-center gap-2'>
+          <div className='flex min-h-5 items-center justify-end gap-2 text-end text-sm'>
+            <p
+              role={error || validation ? 'alert' : 'status'}
+              aria-label={_('Bookshelf status')}
+              className={error || validation ? 'text-error' : 'text-base-content/65'}
+            >
+              {error || validation || (saving ? _('Saving...') : savedNotice ? _('Saved') : '')}
+            </p>
+            {error && (
+              <button
+                type='button'
+                className='btn btn-ghost eink-bordered h-9 min-h-9'
+                onClick={() => void flush()}
+              >
+                {_('Retry')}
+              </button>
+            )}
+          </div>
+
+          <Dropdown
+            label={_('Bookshelf actions')}
+            className='dropdown-bottom dropdown-end'
+            buttonClassName='btn btn-ghost btn-circle eink-bordered h-9 min-h-9 w-9 p-0 focus-visible:ring-2 focus-visible:ring-base-content/15'
+            toggleButton={
+              <span ref={actionsButtonRef} className='flex items-center justify-center'>
+                <MdMoreHoriz aria-hidden className='h-5 w-5' />
+              </span>
+            }
+          >
+            <Menu className='dropdown-content no-triangle z-30 mt-1 w-48 shadow-2xl'>
+              <MenuItem noIcon transient label={_('Rename')} onClick={startHeaderRename} />
+              <MenuItem
+                noIcon
+                transient
+                label={_('Reset')}
+                onClick={() => setConfirmation({ shelf: selected, action: 'reset' })}
+              />
+              {!isBuiltinBookshelf(selected.id) && (
+                <MenuItem
+                  noIcon
+                  transient
+                  label={_('Delete')}
+                  disabled={selected.enabled && enabledCount === 1}
+                  labelClass='text-error'
+                  onClick={() => setConfirmation({ shelf: selected, action: 'delete' })}
+                />
+              )}
+            </Menu>
+          </Dropdown>
+        </div>
+      </div>
+
+      {/* Main 3-column workspace: [Resizable/Collapsible Sidebar] | [Settings] | [Live Preview] */}
+      <div className='flex min-h-0 min-w-0 flex-1 gap-4'>
+        {/* Column 1: Resizable & collapsible vertical Bookshelves sidebar (md+) */}
+        <aside
+          aria-label={_('Bookshelves')}
+          className={clsx(
+            'eink-bordered border-base-200 bg-base-100/70 relative hidden shrink-0 flex-col rounded-lg border md:flex',
+            !isResizingSidebar && 'not-eink:transition-[width] duration-200',
+            sidebarCollapsed && 'w-14',
+          )}
+          style={{ width: sidebarCollapsed ? undefined : `${sidebarWidthPx}px` }}
         >
+          {renderSidebarBody(sidebarCollapsed, false)}
+          {!sidebarCollapsed && (
+            <div
+              role='slider'
+              tabIndex={0}
+              aria-label={_('Resize Sidebar')}
+              aria-orientation='horizontal'
+              aria-valuemin={MIN_MANAGE_SIDEBAR_PX}
+              aria-valuemax={MAX_MANAGE_SIDEBAR_PX}
+              aria-valuenow={sidebarWidthPx}
+              onMouseDown={startSidebarResize}
+              onTouchStart={startSidebarResize}
+              className='group absolute -right-1.5 top-0 z-20 flex h-full w-3 cursor-col-resize touch-none items-center justify-center bg-transparent rtl:-left-1.5 rtl:right-auto'
+            >
+              <div className='bg-base-content/20 group-hover:bg-primary/60 group-active:bg-primary h-10 w-1 rounded-full transition-colors' />
+            </div>
+          )}
+        </aside>
+
+        {/* Mobile slide-over drawer for selecting/reordering bookshelves */}
+        {mobileShelvesOpen && (
+          <div className='fixed inset-0 z-50 flex md:hidden' role='dialog' aria-modal='true'>
+            <div
+              className='fixed inset-0 bg-black/40'
+              aria-hidden='true'
+              onClick={() => setMobileShelvesOpen(false)}
+            />
+            <aside className='bg-base-100 border-base-300/80 eink-bordered relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-e shadow-xl'>
+              {renderSidebarBody(false, true)}
+            </aside>
+          </div>
+        )}
+
+        {/* Columns 2 & 3: Settings + Live Preview (stacked on mobile, side-by-side on lg+) */}
+        <div className='grid min-h-0 min-w-0 flex-1 grid-rows-2 gap-4 lg:grid-cols-2 lg:grid-rows-1 lg:gap-5'>
+          <OverlayScrollbarsComponent
+            role='region'
+            aria-label={_('Bookshelf settings')}
+            className='-me-3 h-full min-h-0 min-w-0'
+            options={{
+              overflow: { x: 'hidden', y: 'scroll' },
+              scrollbars: { autoHide: 'scroll', clickScroll: true },
+              showNativeOverlaidScrollbars: false,
+            }}
+            onTouchStart={(e) => e.stopPropagation()}
+          >
           <div className='space-y-4 pb-2 pe-4'>
             {selected.opds && (
               <BoxedList>
@@ -736,20 +1051,23 @@ export function BookshelvesEditor({
                 disabled={selected.enabled && enabledCount === 1}
                 onChange={() => update({ enabled: !selected.enabled })}
               />
-              <SettingsSwitchRow
-                label={_('Carousel layout')}
-                checked={selected.layout === 'carousel'}
-                onChange={() =>
-                  update({
-                    layout:
-                      selected.layout === 'carousel'
-                        ? viewMode === 'list'
-                          ? 'list'
-                          : 'grid'
-                        : 'carousel',
-                  })
-                }
-              />
+              <SettingsRow label={_('Layout')}>
+                <SettingsSelect
+                  ariaLabel={_('Layout')}
+                  value={resolveBookshelfLayout(selected, viewMode)}
+                  options={[
+                    { value: 'grid', label: _('Grid') },
+                    { value: 'list', label: _('List') },
+                    { value: 'masonry', label: _('Masonry') },
+                    { value: 'carousel', label: _('Carousel') },
+                  ]}
+                  onChange={(e) =>
+                    update({
+                      layout: e.target.value as BookshelfDefinition['layout'],
+                    })
+                  }
+                />
+              </SettingsRow>
               <SettingsSwitchRow
                 label={_('Hide covers')}
                 checked={!!selected.hideCovers}
@@ -877,9 +1195,12 @@ export function BookshelvesEditor({
                             value,
                             label: _(label),
                           })),
-                          // Only shown while inherited: older versions hide a shelf
-                          // whose saved groupBy they don't know.
-                          ...(isCalibreGroupBy(selectedGroupBy)
+                          ...calibreGroupByOptions.map((option) => ({
+                            value: option.value,
+                            label: `Calibre: ${option.label}`,
+                          })),
+                          ...(isCalibreGroupBy(selectedGroupBy) &&
+                          !calibreGroupByOptions.some((o) => o.value === selectedGroupBy)
                             ? [
                                 {
                                   value: selectedGroupBy,
@@ -905,48 +1226,27 @@ export function BookshelvesEditor({
                       checked={useGlobalSort}
                       onChange={() => update({ useGlobalSort: !useGlobalSort })}
                     />
-                    <SettingsRow label={_('Sort by')} disabled={useGlobalSort}>
-                      <SettingsSelect
-                        ariaLabel={_('Sort by')}
-                        disabled={useGlobalSort}
-                        value={selectedSort.by}
-                        options={sortOptions}
-                        onChange={(e) => sort({ by: e.target.value as BookshelfSort['by'] })}
-                      />
-                    </SettingsRow>
                     <SettingsSwitchRow
-                      label={_('Ascending')}
-                      disabled={useGlobalSort || selectedSort.by === 'custom'}
-                      checked={selectedSort.ascending}
-                      onChange={() => sort({ ascending: !selected.sort.ascending })}
+                      label={_(BOOKSHELF_SORT_LABELS[LibrarySortByType.Custom])}
+                      disabled={useGlobalSort}
+                      checked={selectedSort.by === LibrarySortByType.Custom}
+                      onChange={toggleShelfCustomSort}
                     />
-                    <SettingsRow
-                      label={_('Then by')}
-                      disabled={useGlobalSort || selectedSort.by === 'custom'}
+                    <div
+                      className={clsx(
+                        'py-2 pe-4',
+                        useGlobalSort && 'pointer-events-none opacity-50',
+                      )}
                     >
-                      <SettingsSelect
-                        ariaLabel={_('Then by')}
-                        disabled={useGlobalSort || selectedSort.by === 'custom'}
-                        value={selectedSort.thenBy}
-                        options={[
-                          { value: 'none', label: _('None') },
-                          ...sortOptions.filter((option) => option.value !== 'custom'),
-                        ]}
-                        onChange={(e) =>
-                          sort({ thenBy: e.target.value as BookshelfSort['thenBy'] })
-                        }
+                      <SortPriorityList
+                        items={shelfPriorityOrder}
+                        labels={sortLabels}
+                        dimmed={useGlobalSort || selectedSort.by === LibrarySortByType.Custom}
+                        autoLabel={_('Auto')}
+                        onReorder={applyShelfSortOrder}
+                        onToggleDirection={toggleShelfSortDirection}
                       />
-                    </SettingsRow>
-                    <SettingsSwitchRow
-                      label={_('Secondary sort ascending')}
-                      disabled={
-                        useGlobalSort ||
-                        selectedSort.by === 'custom' ||
-                        selectedSort.thenBy === 'none'
-                      }
-                      checked={selectedSort.thenAscending}
-                      onChange={() => sort({ thenAscending: !selected.sort.thenAscending })}
-                    />
+                    </div>
                   </div>
                 </fieldset>
                 <BoxedList>
@@ -1016,62 +1316,42 @@ export function BookshelvesEditor({
                 </BoxedList>
               </>
             )}
-            <div className='me-px flex justify-end gap-8 pe-4'>
-              <button
-                type='button'
-                ref={resetButtonRef}
-                className='min-h-11 min-w-11 cursor-pointer text-end text-sm focus-visible:outline-2 focus-visible:outline-offset-2'
-                onClick={() => setConfirmation({ shelf: selected, action: 'reset' })}
-              >
-                {_('Reset')}
-              </button>
-              {!isBuiltinBookshelf(selected.id) && (
-                <button
-                  type='button'
-                  ref={deleteButtonRef}
-                  className='text-error min-h-11 min-w-11 cursor-pointer text-end text-sm focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-40'
-                  disabled={selected.enabled && enabledCount === 1}
-                  onClick={() => setConfirmation({ shelf: selected, action: 'delete' })}
-                >
-                  {_('Delete')}
-                </button>
-              )}
+          </div>
+          </OverlayScrollbarsComponent>
+          <section
+            aria-label={_('Bookshelf preview')}
+            className='eink-bordered border-base-200 flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border'
+            onTouchStart={(e) => e.stopPropagation()}
+          >
+            <div className='shrink-0 space-y-1 px-4 pt-3'>
+              <h3 className='font-semibold'>{_('Live preview')}</h3>
+              <p aria-live='polite' className='text-base-content/70 text-sm'>
+                {selected.opds
+                  ? opdsList &&
+                    [
+                      _('{{count}} items', { count: opdsList.entries.length }),
+                      _('Last synced {{when}}', { when: dayjs(opdsList.checkedAt).fromNow() }),
+                    ].join(' · ')
+                  : _('{{displayed}} displayed · {{matching}} matching · {{excluded}} excluded', {
+                      displayed: preview?.books.length || 0,
+                      matching: preview?.matching || 0,
+                      excluded: preview?.excluded || 0,
+                    })}
+              </p>
             </div>
-          </div>
-        </OverlayScrollbarsComponent>
-        <section
-          aria-label={_('Bookshelf preview')}
-          className='eink-bordered border-base-200 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border'
-          onTouchStart={(e) => e.stopPropagation()}
-        >
-          <div className='shrink-0 space-y-1 px-4 pt-4'>
-            <h3 className='font-semibold'>{_('Live preview')}</h3>
-            <p aria-live='polite' className='text-base-content/70 text-sm'>
-              {selected.opds
-                ? opdsList &&
-                  [
-                    _('{{count}} items', { count: opdsList.entries.length }),
-                    _('Last synced {{when}}', { when: dayjs(opdsList.checkedAt).fromNow() }),
-                  ].join(' · ')
-                : _('{{displayed}} displayed · {{matching}} matching · {{excluded}} excluded', {
-                    displayed: preview?.books.length || 0,
-                    matching: preview?.matching || 0,
-                    excluded: preview?.excluded || 0,
-                  })}
-            </p>
-          </div>
-          <div className='min-h-0 flex-1 px-2 sm:px-1'>
-            <BookshelfStream
-              scale={0.5}
-              onScrollerRef={handlePreviewScrollerRef}
-              pageDurations={pageDurations}
-              sections={previewSections}
-              autoColumns={settings.libraryAutoColumns}
-              fixedColumns={settings.libraryColumns || 3}
-              renderItem={renderPreview}
-            />
-          </div>
-        </section>
+            <div className='relative flex min-h-0 flex-1 flex-col px-2 sm:px-1'>
+              <BookshelfStream
+                scale={0.5}
+                onScrollerRef={handlePreviewScrollerRef}
+                pageDurations={pageDurations}
+                sections={previewSections}
+                autoColumns={settings.libraryAutoColumns}
+                fixedColumns={settings.libraryColumns || 3}
+                renderItem={renderPreview}
+              />
+            </div>
+          </section>
+        </div>
       </div>
       {confirmation && (
         <Dialog
@@ -1114,7 +1394,7 @@ export function BookshelvesEditor({
                   setSelectedId(DEFAULT_BOOKSHELF_ID);
                   // The Delete button goes away with the shelf, so hand focus to the new selection.
                   nextFocus =
-                    tabsRef.current?.querySelector<HTMLElement>(
+                    sidebarRef.current?.querySelector<HTMLElement>(
                       `[data-bookshelf-tab='${DEFAULT_BOOKSHELF_ID}']`,
                     ) ?? null;
                 } else {
@@ -1159,10 +1439,16 @@ export function BookshelvesEditor({
 export default function BookshelvesDialog({ onShowCatalogs }: { onShowCatalogs?: () => void }) {
   const _ = useTranslation();
   const [open, setOpen] = useState(false);
+  const [initialShelfId, setInitialShelfId] = useState<string | null>(null);
   const editor = useRef<BookshelvesEditorHandle>(null);
   const router = useRouter();
   useEffect(() => {
-    const show = () => setOpen(true);
+    const show = (event?: CustomEvent) => {
+      const requested =
+        event && typeof event.detail?.shelfId === 'string' ? event.detail.shelfId : null;
+      setInitialShelfId(requested);
+      setOpen(true);
+    };
     eventDispatcher.on('show-bookshelves', show);
     return () => eventDispatcher.off('show-bookshelves', show);
   }, []);
@@ -1200,33 +1486,28 @@ export default function BookshelvesDialog({ onShowCatalogs }: { onShowCatalogs?:
   // Library page, and its settings load, already has). Without this, opening
   // cold shows only built-in shelves and Edit can't find a custom one.
   const settingsHydrated = useEnsureSettingsLoaded();
-  const [tabsSlot, setTabsSlot] = useState<HTMLDivElement | null>(null);
   return (
     <Dialog
       isOpen={open}
-      // Names the dialog for assistive technology; the shelf tabs replace it
-      // on screen.
       title={_('Manage Bookshelves')}
       header={
-        // Phones title the dialog with the selected shelf beside the back button
-        // and give the tabs their own centered row below. Wider screens put the
-        // tabs in the title bar, top-aligned beside the close button so the tab
-        // row can wrap its status line underneath.
-        <div className='flex w-full min-w-0 flex-wrap items-start gap-x-2 sm:flex-nowrap'>
+        <div className='flex w-full min-w-0 items-center justify-between gap-2 py-2'>
+          <div className='flex min-w-0 items-center gap-2'>
+            <button
+              type='button'
+              aria-label={_('Close')}
+              onClick={() => void close()}
+              className='btn btn-ghost btn-circle flex h-8 min-h-8 w-8 shrink-0 hover:bg-transparent focus:outline-hidden sm:hidden'
+            >
+              <MdArrowBackIosNew size={22} className='rtl:-scale-x-100' />
+            </button>
+            <h2 className='truncate text-base font-bold sm:text-lg'>{_('Manage Bookshelves')}</h2>
+          </div>
           <button
             type='button'
             aria-label={_('Close')}
             onClick={() => void close()}
-            className='btn btn-ghost btn-circle my-1.5 flex h-8 min-h-8 w-8 shrink-0 hover:bg-transparent focus:outline-hidden sm:hidden'
-          >
-            <MdArrowBackIosNew size={22} className='rtl:-scale-x-100' />
-          </button>
-          <div ref={setTabsSlot} className='contents' />
-          <button
-            type='button'
-            aria-label={_('Close')}
-            onClick={() => void close()}
-            className='bg-base-300/65 eink:bg-transparent btn btn-ghost btn-circle mt-[1.125rem] hidden h-6 min-h-6 w-6 shrink-0 focus:outline-hidden sm:flex'
+            className='bg-base-300/65 eink:bg-transparent btn btn-ghost btn-circle flex h-8 min-h-8 w-8 shrink-0 focus:outline-hidden sm:h-7 sm:min-h-7 sm:w-7'
           >
             <MdClose aria-hidden className='h-4 w-4' />
           </button>
@@ -1239,7 +1520,7 @@ export default function BookshelvesDialog({ onShowCatalogs }: { onShowCatalogs?:
       {open && settingsHydrated && (
         <BookshelvesEditor
           ref={editor}
-          tabsSlot={tabsSlot}
+          initialShelfId={initialShelfId}
           onShowCatalogs={async () => {
             if (await close()) onShowCatalogs?.();
           }}

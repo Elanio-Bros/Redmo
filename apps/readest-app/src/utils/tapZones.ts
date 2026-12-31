@@ -44,7 +44,7 @@ export const TAP_ZONE_ACTIONS: TapZoneAction[] = [
 ];
 
 export const TAP_ZONE_PRESETS: Record<
-  'classic' | 'oneHandRight' | 'mangaRtl' | 'vertical',
+  'classic' | 'oneHandRight' | 'mangaRtl' | 'vertical' | 'bothSides',
   Record<TapZoneKey, TapZoneAction>
 > = {
   classic: {
@@ -87,6 +87,17 @@ export const TAP_ZONE_PRESETS: Record<
     middleLeft: 'toggle-menu',
     middleCenter: 'toggle-menu',
     middleRight: 'toggle-menu',
+    bottomLeft: 'next-page',
+    bottomCenter: 'next-page',
+    bottomRight: 'next-page',
+  },
+  bothSides: {
+    topLeft: 'next-page',
+    topCenter: 'toggle-menu',
+    topRight: 'next-page',
+    middleLeft: 'next-page',
+    middleCenter: 'toggle-menu',
+    middleRight: 'next-page',
     bottomLeft: 'next-page',
     bottomCenter: 'next-page',
     bottomRight: 'next-page',

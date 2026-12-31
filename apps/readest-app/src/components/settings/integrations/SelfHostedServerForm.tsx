@@ -94,7 +94,7 @@ const SelfHostedServerForm: React.FC<SelfHostedServerFormProps> = ({ onBack }) =
     <div className='my-4 w-full space-y-6'>
       <SubPageHeader
         parentLabel={_('Integrations')}
-        currentLabel={_('Self-Hosted Server')}
+        currentLabel={_('Self-Hosted Readest')}
         description={_(
           'Optionally connect to your own self-hosted Readest server for account sync, Send to Readest, Share Links, and MCP.',
         )}

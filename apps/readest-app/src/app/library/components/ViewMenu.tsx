@@ -1,5 +1,9 @@
-import { eventDispatcher } from '@/utils/event';
-import { BOOKSHELF_GROUP_LABELS, BOOKSHELF_SORT_LABELS } from '@/services/bookshelves/definitions';
+import {
+  BOOKSHELF_GROUP_LABELS,
+  BOOKSHELF_SORT_LABELS,
+  resolveBookshelfLayout,
+} from '@/services/bookshelves/definitions';
+import { resolveBookshelfGroupBy } from '@/services/bookshelves/grouping';
 import {
   METADATA_SORT_BY_ORDER,
   getGlobalBookshelfSort,
@@ -15,12 +19,12 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
-  LibraryLayoutType,
   LibraryGroupByType,
   LibraryMetadataSortByType,
   LibrarySortByType,
   LibrarySortCriterion,
 } from '@/types/settings';
+import type { BookshelfLayout } from '@/types/bookshelf';
 import { saveSysSettings } from '@/helpers/settings';
 import { navigateToLibrary } from '@/utils/nav';
 import NumberInput from '@/components/settings/NumberInput';
@@ -41,13 +45,22 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
   const { settings } = useSettingsStore();
   const library = useLibraryStore((s) => s.library);
 
-  const viewMode = searchParams?.get('view') || settings.libraryViewMode;
+  const globalViewMode = searchParams?.get('view') || settings.libraryViewMode;
   const autoColumns = settings.libraryAutoColumns;
   const columns = settings.libraryColumns;
-  const groupBy = ensureLibraryGroupByType(searchParams?.get('groupBy'), settings.libraryGroupBy);
+  const globalGroupBy = ensureLibraryGroupByType(
+    searchParams?.get('groupBy'),
+    settings.libraryGroupBy,
+  );
   const globalSort = getGlobalBookshelfSort(settings, searchParams);
   const activeShelfId = searchParams?.get('shelf') || 'default';
   const activeShelf = readBookshelves(settings).find((shelf) => shelf.id === activeShelfId);
+  const viewMode = activeShelf
+    ? resolveBookshelfLayout(activeShelf, globalViewMode)
+    : globalViewMode;
+  const groupBy = activeShelf
+    ? resolveBookshelfGroupBy(activeShelf, globalGroupBy)
+    : globalGroupBy;
   const hasPerShelfSort = activeShelf?.useGlobalSort === false;
   const displayedSort = activeShelf ? resolveBookshelfSort(activeShelf, globalSort) : globalSort;
   const sortBy = displayedSort.by;
@@ -93,10 +106,11 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
     METADATA_SORT_BY_ORDER.map((value) => [value, _(BOOKSHELF_SORT_LABELS[value])]),
   ) as Record<LibraryMetadataSortByType, string>;
 
-  const viewOptions = [
-    { label: _('List'), value: 'list' },
+  const viewOptions: Array<{ label: string; value: BookshelfLayout }> = [
     { label: _('Grid'), value: 'grid' },
+    { label: _('List'), value: 'list' },
     { label: _('Masonry'), value: 'masonry' },
+    { label: _('Carousel'), value: 'carousel' },
   ];
 
   const groupByOptions = Object.entries(BOOKSHELF_GROUP_LABELS).map(([value, label]) => ({
@@ -105,11 +119,15 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
   }));
   const calibreGroupByOptions = React.useMemo(() => getCalibreGroupColumns(library), [library]);
 
-  const handleSetViewMode = async (value: LibraryLayoutType) => {
-    await saveSysSettings(envConfig, 'libraryViewMode', value);
-
+  const handleSetViewMode = async (value: BookshelfLayout) => {
     const params = new URLSearchParams(window.location.search);
-    params.set('view', value);
+    const targetShelfId = params.get('shelf') || 'default';
+    await updateBookshelf(envConfig, targetShelfId, (shelf) => ({
+      ...shelf,
+      layout: value,
+    }));
+
+    params.delete('view');
     navigateToLibrary(router, `${params.toString()}`);
   };
 
@@ -124,17 +142,16 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
   };
 
   const handleSetGroupBy = async (value: LibraryGroupByType) => {
-    await saveSysSettings(envConfig, 'libraryGroupBy', value);
-
     const params = new URLSearchParams(window.location.search);
-    if (value === LibraryGroupByType.Group) {
-      params.delete('groupBy');
-    } else {
-      params.set('groupBy', value);
-    }
-    // Clear group navigation when changing groupBy mode
+    const targetShelfId = params.get('shelf') || 'default';
+    await updateBookshelf(envConfig, targetShelfId, (shelf) => ({
+      ...shelf,
+      useGlobalGrouping: false,
+      groupBy: value,
+    }));
+
+    params.delete('groupBy');
     params.delete('group');
-    params.delete('shelf');
     navigateToLibrary(router, `${params.toString()}`);
   };
 
@@ -224,16 +241,6 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
       style={{ marginRight: appService?.isMobile || window.innerWidth < 640 ? '-40px' : 0 }}
       onCancel={() => setIsDropdownOpen?.(false)}
     >
-      <MenuItem
-        label={_('Bookshelves')}
-        buttonClass='min-h-11'
-        onClick={() => {
-          eventDispatcher.dispatch('show-bookshelves');
-          setIsDropdownOpen?.(false);
-        }}
-        transient
-      />
-      <hr aria-hidden='true' className='border-base-200 my-1' />
       {/* View Mode */}
       {viewOptions.map((option) => (
         <MenuItem
@@ -241,7 +248,7 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
           label={option.label}
           buttonClass='min-h-8 py-1!'
           toggled={viewMode === option.value}
-          onClick={() => handleSetViewMode(option.value as LibraryLayoutType)}
+          onClick={() => handleSetViewMode(option.value)}
           transient
         />
       ))}
@@ -258,14 +265,14 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
         label={_('Auto')}
         buttonClass='min-h-10 py-2!'
         toggled={autoColumns}
-        disabled={viewMode === 'list'}
+        disabled={viewMode === 'list' || viewMode === 'carousel'}
         siblings={
           <NumberInput
             className='h-10! p-0! pe-1! ps-0!'
             inputClassName={`p-0! text-center text-base sm:text-sm w-10! h-6! pe-0! ${autoColumns ? 'opacity-50' : ''}`}
             label={''}
             value={columns}
-            disabled={viewMode === 'list'}
+            disabled={viewMode === 'list' || viewMode === 'carousel'}
             onChange={handleSetColumns}
             min={window.innerWidth < 640 ? 1 : window.innerWidth < 1024 ? 2 : 3}
             max={window.innerWidth < 640 ? 4 : window.innerWidth < 1024 ? 6 : 12}

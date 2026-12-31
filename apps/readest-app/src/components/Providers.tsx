@@ -46,7 +46,7 @@ const OPDSBackgroundRefresh = dynamic(() => import('@/components/OPDSBackgroundR
 
 const Providers = ({ children }: { children: React.ReactNode }) => {
   const { envConfig, appService } = useEnv();
-  const { applyUILanguage } = useSettingsStore();
+  const { applyUILanguage, settings: liveSettings } = useSettingsStore();
   const { applyBackgroundTexture } = useBackgroundTexture();
   const { applyEinkMode } = useEinkMode();
   const {
@@ -60,6 +60,19 @@ const Providers = ({ children }: { children: React.ReactNode }) => {
   useFontFolders(); // List the fonts of the shared folders (#7461)
   useSystemSelectionMenu(); // Let iOS copy selected app text (#8045)
   useTrayMenuLabels(); // Translate the Windows tray menu (#8727)
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const font = liveSettings?.uiFont?.trim();
+    if (!font || font === 'default') {
+      document.documentElement.style.removeProperty('--font-sans');
+      document.body.style.fontFamily = '';
+      return;
+    }
+    const stack = `'${font.replace(/'/g, "\\'")}', 'Inter', ui-sans-serif, system-ui, sans-serif`;
+    document.documentElement.style.setProperty('--font-sans', stack);
+    document.body.style.fontFamily = stack;
+  }, [liveSettings?.uiFont]);
 
   useEffect(() => {
     const handlerLanguageChanged = (lng: string) => {
@@ -119,6 +132,11 @@ const Providers = ({ children }: { children: React.ReactNode }) => {
         // reader re-applies its own texture when a book opens (issue #4743).
         applyBackgroundTexture(envConfig, getLibraryViewSettings(settings));
         applyEinkMode(!!globalViewSettings.isEink);
+        if (settings.uiFont?.trim() && settings.uiFont !== 'default') {
+          const stack = `'${settings.uiFont.trim().replace(/'/g, "\\'")}', 'Inter', ui-sans-serif, system-ui, sans-serif`;
+          document.documentElement.style.setProperty('--font-sans', stack);
+          document.body.style.fontFamily = stack;
+        }
         // Initialize the app-lock gate from on-disk settings. Until
         // this runs, the gate renders nothing — guarantees the
         // library can't flash on screen before the lock screen does.
@@ -203,6 +221,16 @@ const Providers = ({ children }: { children: React.ReactNode }) => {
                     {children}
                     <CommandPalette />
                     <AtmosphereOverlay />
+                    {(liveSettings?.globalViewSettings?.blueLightFilter ?? 0) > 0 && (
+                      <div
+                        aria-hidden='true'
+                        className='pointer-events-none fixed inset-0 z-[9999]'
+                        style={{
+                          backgroundColor: `rgba(255, 168, 60, ${((liveSettings?.globalViewSettings?.blueLightFilter ?? 0) / 100) * 0.45})`,
+                          mixBlendMode: 'multiply',
+                        }}
+                      />
+                    )}
                     <PassphrasePrompt />
                     <WindowResizeHandles />
                   </AppShellVisibleContext.Provider>

@@ -58,7 +58,7 @@ const ReadingRulerSettings: React.FC<ReadingRulerSettingsProps> = ({
         checked={enabled}
         onChange={() => onEnabledChange(!enabled)}
       />
-      <SettingsRow label={_('Ruler Style')}>
+      <SettingsRow label={_('Ruler Style')} disabled={!enabled}>
         <SettingsSelect
           ariaLabel={_('Ruler Style')}
           value={rulerStyle}
@@ -91,22 +91,21 @@ const ReadingRulerSettings: React.FC<ReadingRulerSettingsProps> = ({
           step={1}
         />
       )}
-      <SettingsRow label={_('Ruler Color')}>
+      <SettingsRow label={_('Ruler Color')} disabled={!enabled}>
         {isLine ? (
-          enabled && (
-            <ColorInput
-              label={_('Ruler Color')}
-              value={lineColor}
-              onChange={onLineColorChange}
-              showPickerIcon
-              pickerPosition='right'
-            />
-          )
+          <ColorInput
+            label={_('Ruler Color')}
+            value={lineColor}
+            onChange={onLineColorChange}
+            showPickerIcon
+            pickerPosition='right'
+          />
         ) : (
           <div className='flex gap-2'>
             {RULER_COLORS.map(({ value, className, hoverClassName }) => (
               <button
                 key={value}
+                disabled={!enabled}
                 className={`btn btn-circle btn-sm ${className} ${hoverClassName} ${
                   color === value ? 'ring-base-content ring-2 ring-offset-1' : ''
                 } ${!enabled ? 'opacity-50' : ''}`}

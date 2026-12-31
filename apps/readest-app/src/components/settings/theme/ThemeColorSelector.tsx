@@ -34,12 +34,14 @@ const ThemeColorSelector: React.FC<ThemeColorSelectorProps> = ({
       <SectionTitle className='mb-2'>{_('Theme Color')}</SectionTitle>
       <div className='grid grid-cols-3 gap-4'>
         {themes.map(({ name, label, colors, isCustomizable }) => (
-          <button
+          <div
             key={name}
+            role='button'
             tabIndex={0}
             onClick={() => onThemeColorChange(name)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
                 onThemeColorChange(name);
               }
               e.stopPropagation();
@@ -70,11 +72,19 @@ const ThemeColorSelector: React.FC<ThemeColorSelectorProps> = ({
             <span className='max-w-full truncate text-lg font-bold'>Aa</span>
             <span className='max-w-full truncate font-semibold'>{_(label)}</span>
             {isCustomizable && themeColor === name && (
-              <button onClick={() => onEditTheme(name)}>
-                <BiPencil size={iconSize16} className='absolute end-2 top-2' />
+              <button
+                type='button'
+                aria-label={_('Edit Theme')}
+                className='absolute end-2 top-2 cursor-pointer rounded p-0.5 hover:opacity-80'
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEditTheme(name);
+                }}
+              >
+                <BiPencil size={iconSize16} />
               </button>
             )}
-          </button>
+          </div>
         ))}
         <button
           className='relative flex cursor-pointer flex-col gap-1 items-center justify-end rounded-lg border border-dashed p-3 shadow-md'

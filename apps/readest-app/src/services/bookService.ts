@@ -11,6 +11,7 @@ import {
   FIXED_LAYOUT_FORMATS,
   isComicFormat,
   ImportBookOptions,
+  ViewSettings,
 } from '@/types/book';
 import {
   getDir,
@@ -1494,6 +1495,72 @@ async function withReplacedVersions(fs: FileSystem, config: BookConfig): Promise
   return config;
 }
 
+const resolveFormatScrollDefaults = (
+  format: BookFormat,
+  settings: SystemSettings,
+): Partial<ViewSettings> => {
+  const raw = settings.formatScrollExceptions?.[format];
+  if (!raw) return {};
+  const cfg =
+    typeof raw === 'string'
+      ? raw === 'webtoon'
+        ? { mode: 'vertical' as const, seamlessPages: true }
+        : { mode: raw }
+      : raw;
+  if ('enabled' in cfg && cfg.enabled === false) return {};
+  if (cfg.mode === 'horizontal') {
+    const extra: Partial<ViewSettings> = {};
+    if (typeof cfg.animated === 'boolean') extra.animated = cfg.animated;
+    if (cfg.pageTurnStyle) extra.pageTurnStyle = cfg.pageTurnStyle;
+    if (cfg.readingDirection === 'rtl') {
+      extra.writingMode = 'horizontal-rl';
+    } else if (cfg.readingDirection === 'ltr') {
+      extra.writingMode = 'horizontal-tb';
+    }
+    return { scrolled: false, webtoonMode: false, ...extra };
+  }
+  const extra: Partial<ViewSettings> = {};
+  if (typeof cfg.noContinuousScroll === 'boolean') {
+    extra.noContinuousScroll = cfg.noContinuousScroll;
+  }
+  if (typeof cfg.hideScrollbar === 'boolean') {
+    extra.hideScrollbar = cfg.hideScrollbar;
+  }
+  if (typeof cfg.lockHorizontalPan === 'boolean') {
+    extra.lockHorizontalPan = cfg.lockHorizontalPan;
+  }
+  if (typeof cfg.scrollingOverlap === 'number') {
+    extra.scrollingOverlap = cfg.scrollingOverlap;
+  }
+  return {
+    scrolled: true,
+    scrolledDirection: 'vertical',
+    webtoonMode: !!cfg.seamlessPages,
+    ...extra,
+  };
+};
+
+const resolveFormatLayoutDefaults = (
+  format: BookFormat,
+  settings: SystemSettings,
+): Partial<ViewSettings> => {
+  const cfg = settings.formatLayoutExceptions?.[format];
+  if (!cfg || cfg.enabled === false) return {};
+  const extra: Partial<ViewSettings> = {};
+  if (cfg.spreadMode) extra.spreadMode = cfg.spreadMode;
+  if (cfg.zoomMode) extra.zoomMode = cfg.zoomMode;
+  if (typeof cfg.trimMargins === 'boolean') {
+    extra.trimPDFMargins = cfg.trimMargins;
+    extra.trimComicMargins = cfg.trimMargins;
+  }
+  if (typeof cfg.splitWidePages === 'boolean') {
+    extra.splitWidePages = cfg.splitWidePages;
+  }
+  if (typeof cfg.showHeader === 'boolean') extra.showHeader = cfg.showHeader;
+  if (typeof cfg.showFooter === 'boolean') extra.showFooter = cfg.showFooter;
+  return extra;
+};
+
 export async function loadBookConfig(
   fs: FileSystem,
   book: Book,
@@ -1502,6 +1569,8 @@ export async function loadBookConfig(
   const globalViewSettings = {
     ...settings.globalViewSettings,
     ...(FIXED_LAYOUT_FORMATS.has(book.format) ? DEFAULT_FIXED_LAYOUT_VIEW_SETTINGS : {}),
+    ...resolveFormatLayoutDefaults(book.format, settings),
+    ...resolveFormatScrollDefaults(book.format, settings),
   };
   const str = (await readBookConfig(fs, book)) ?? '{}';
   let config: BookConfig;
@@ -1526,6 +1595,8 @@ export async function saveBookConfig(
     const globalViewSettings = {
       ...settings.globalViewSettings,
       ...(FIXED_LAYOUT_FORMATS.has(book.format) ? DEFAULT_FIXED_LAYOUT_VIEW_SETTINGS : {}),
+      ...resolveFormatLayoutDefaults(book.format, settings),
+      ...resolveFormatScrollDefaults(book.format, settings),
     };
     serializedConfig = serializeConfig(config, globalViewSettings, DEFAULT_BOOK_SEARCH_CONFIG);
   } else {

@@ -429,6 +429,10 @@ export interface BookStyle {
   contrast: number;
   // What tapping the contrast at 100% goes back to (#9248).
   lastContrast?: number;
+  blueLightFilter?: number;
+  readerBrightness?: number;
+  readerSaturation?: number;
+  dimImagesInDark?: boolean;
 }
 
 export interface BookFont {

@@ -52,7 +52,13 @@ export const viewModeLayout = (viewMode: string | undefined | null): BookshelfLa
 export const resolveBookshelfLayout = (
   shelf: BookshelfDefinition,
   viewMode: string | undefined | null,
-): BookshelfLayout => (shelf.layout === 'carousel' ? 'carousel' : viewModeLayout(viewMode));
+): BookshelfLayout =>
+  shelf.layout === 'carousel' ||
+  shelf.layout === 'list' ||
+  shelf.layout === 'grid' ||
+  shelf.layout === 'masonry'
+    ? shelf.layout
+    : viewModeLayout(viewMode);
 export const BOOKSHELF_SORT_LABELS: Record<LibrarySortByType, string> = {
   custom: _('Custom'),
   title: _('Title'),
@@ -160,7 +166,7 @@ export const persistedBookshelfSchema: z.ZodType<BookshelfDefinition> = z
     id: bookshelfIdSchema,
     name: z.string().max(120),
     enabled: z.boolean(),
-    layout: z.enum(['carousel', 'grid', 'list']),
+    layout: z.enum(['carousel', 'grid', 'list', 'masonry']),
     hideCovers: z.boolean().optional(),
     coverFit: z.enum(['crop', 'fit']).optional(),
     skeuomorphicCovers: z.boolean().optional(),

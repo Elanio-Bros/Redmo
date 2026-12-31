@@ -3,7 +3,13 @@ import type { BookshelfState } from './bookshelf';
 import { CustomTheme } from '@/styles/themes';
 import { CustomFont } from '@/styles/fonts';
 import { CustomTexture } from '@/styles/textures';
-import { HighlightColor, HighlightStyle, UserHighlightColor, ViewSettings } from './book';
+import {
+  HighlightColor,
+  HighlightStyle,
+  PageTurnStyle,
+  UserHighlightColor,
+  ViewSettings,
+} from './book';
 import { OPDSCatalog } from './opds';
 import { WebSource } from './webSource';
 import { ABSServer } from './audiobookshelf';
@@ -648,6 +654,44 @@ export interface HardwarePageTurnerSettings {
   };
 }
 
+export type FormatScrollExceptionMode = 'horizontal' | 'vertical' | 'webtoon';
+
+export interface FormatScrollExceptionConfig {
+  mode: 'horizontal' | 'vertical';
+  /** Whether this rule is active (defaults to true when omitted). */
+  enabled?: boolean;
+  /** Shared identifier linking formats configured together as a single rule. */
+  groupId?: string;
+  noContinuousScroll?: boolean;
+  hideScrollbar?: boolean;
+  /** Seamless vertical strip without page gap for vertical scroll. */
+  seamlessPages?: boolean;
+  lockHorizontalPan?: boolean;
+  scrollingOverlap?: number;
+  animated?: boolean;
+  pageTurnStyle?: PageTurnStyle;
+  readingDirection?: 'ltr' | 'rtl';
+}
+
+export type FormatScrollExceptions = Partial<
+  Record<string, FormatScrollExceptionMode | FormatScrollExceptionConfig>
+>;
+
+export interface FormatLayoutExceptionConfig {
+  /** Whether this rule is active (defaults to true when omitted). */
+  enabled?: boolean;
+  /** Shared identifier linking formats configured together as a single rule. */
+  groupId?: string;
+  spreadMode?: 'auto' | 'none';
+  zoomMode?: 'fit-page' | 'fit-width' | 'fit-height';
+  trimMargins?: boolean;
+  splitWidePages?: boolean;
+  showHeader?: boolean;
+  showFooter?: boolean;
+}
+
+export type FormatLayoutExceptions = Partial<Record<string, FormatLayoutExceptionConfig>>;
+
 export interface SystemSettings {
   version: number;
   migrationVersion: number;
@@ -752,6 +796,12 @@ export interface SystemSettings {
   hideBookshelfPageButtons: boolean;
   /** When true, clamps long highlights/notes to 3 lines in notes panels (default false: show full note). */
   truncateNotes?: boolean;
+  /** Per-format scroll mode exceptions (formats not listed inherit the global scroll mode). */
+  formatScrollExceptions?: FormatScrollExceptions;
+  /** Per-format layout exceptions (formats not listed inherit the global layout). */
+  formatLayoutExceptions?: FormatLayoutExceptions;
+  /** Custom font family used for the app interface (independent of book reading fonts). */
+  uiFont?: string;
   alwaysShowStatusBar: boolean;
   openLastBooks: boolean;
   lastOpenBooks: string[];

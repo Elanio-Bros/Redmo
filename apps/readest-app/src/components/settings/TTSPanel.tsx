@@ -358,6 +358,16 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
           />
         </SettingsRow>
       </BoxedList>
+
+      <div className='flex justify-end pt-2'>
+        <button
+          type='button'
+          className='btn btn-ghost btn-sm text-error'
+          onClick={handleReset}
+        >
+          {_('Reset Settings')}
+        </button>
+      </div>
     </div>
   );
 };

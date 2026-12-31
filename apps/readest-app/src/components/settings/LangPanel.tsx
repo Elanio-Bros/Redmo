@@ -42,6 +42,7 @@ import {
 import CustomDictionaries from './CustomDictionaries';
 import CustomTranslators from './CustomTranslators';
 import WordLensPanel from './WordLensPanel';
+import SubPageHeader from './SubPageHeader';
 import ColorInput from './theme/ColorInput';
 import { PiTranslate } from 'react-icons/pi';
 
@@ -97,6 +98,7 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
   const [showCustomDictionaries, setShowCustomDictionaries] = useState(false);
   const [showCustomTranslators, setShowCustomTranslators] = useState(false);
   const [showWordLens, setShowWordLens] = useState(false);
+  const [showTranslationAppearance, setShowTranslationAppearance] = useState(false);
 
   // Translation is unavailable for PDFs and for books already in the target
   // language (issue #5600). The reader toolbar's toggler has always refused
@@ -448,68 +450,138 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
     return <WordLensPanel bookKey={bookKey} onBack={() => setShowWordLens(false)} />;
   }
 
+  if (showTranslationAppearance) {
+    return (
+      <div className='my-4 w-full space-y-5'>
+        <SubPageHeader
+          parentLabel={_('Language')}
+          currentLabel={_('Translated Text Appearance')}
+          onBack={() => setShowTranslationAppearance(false)}
+        />
+        <BoxedList title={_('Translated Text')} data-setting-id='settings.language.translatedText'>
+          <SettingsRow label={_('Font')}>
+            <SettingsSelect
+              value={translationFont}
+              onChange={(e) => setTranslationFont(e.target.value)}
+              ariaLabel={_('Font')}
+              options={translationFontOptions}
+            />
+          </SettingsRow>
+          <SettingsRow label={_('Font Style')}>
+            <SettingsSelect
+              value={translationFontStyle}
+              onChange={(e) => setTranslationFontStyle(e.target.value)}
+              ariaLabel={_('Font Style')}
+              options={translationFontStyleOptions}
+            />
+          </SettingsRow>
+          <SettingsRow label={_('Font Size')}>
+            <SettingsSelect
+              value={String(translationFontSize)}
+              onChange={(e) => setTranslationFontSize(Number(e.target.value) || 1)}
+              ariaLabel={_('Font Size')}
+              options={translationFontSizeOptions}
+            />
+          </SettingsRow>
+          <SettingsRow
+            label={_('Text Color')}
+            description={translationColor ? translationColor : _('Default')}
+          >
+            <div className='flex items-center gap-2'>
+              {translationColor && (
+                <button
+                  type='button'
+                  onClick={() => setTranslationColor('')}
+                  className='btn btn-ghost btn-xs eink-bordered shrink-0'
+                >
+                  {_('Default')}
+                </button>
+              )}
+              <ColorInput
+                label={_('Text Color')}
+                value={colorDraft ?? (translationColor || '#808080')}
+                onChange={setColorDraft}
+                onCommit={() => {
+                  if (colorDraft) setTranslationColor(colorDraft);
+                  setColorDraft(null);
+                }}
+                showPickerIcon
+                pickerPosition='right'
+              />
+            </div>
+          </SettingsRow>
+          <SettingsRow label={_('Opacity')}>
+            <div className='flex items-center gap-2'>
+              <input
+                type='range'
+                className='range range-sm eink-bordered w-32'
+                min={MIN_TRANSLATION_OPACITY}
+                max={1}
+                step={TRANSLATION_OPACITY_STEP}
+                value={translationOpacity}
+                aria-label={_('Opacity')}
+                onChange={(e) => setTranslationOpacity(Number(e.target.value))}
+              />
+              <span className='text-base-content/70 w-10 text-end text-sm tabular-nums'>
+                {Math.round(translationOpacity * 100)}%
+              </span>
+            </div>
+          </SettingsRow>
+          <SettingsSwitchRow
+            label={_('Hide Embedded Translation')}
+            description={_('Translations in bilingual EPUBs')}
+            checked={hideEmbeddedTranslation}
+            onChange={() => setHideEmbeddedTranslation(!hideEmbeddedTranslation)}
+          />
+        </BoxedList>
+      </div>
+    );
+  }
+
   return (
     <div className={clsx('my-4 w-full space-y-6')}>
-      <BoxedList title={_('Language')} data-setting-id='settings.language.interfaceLanguage'>
-        <SettingsRow label={_('Language')}>
+      <BoxedList title={_('Interface')} data-setting-id='settings.language.interfaceLanguage'>
+        <SettingsRow label={_('App Language')}>
           <SettingsSelect
             value={getCurrentUILangOption().value}
             onChange={handleSelectUILang}
-            ariaLabel={_('Language')}
+            ariaLabel={_('App Language')}
             options={getLangOptions(TRANSLATED_LANGS)}
           />
         </SettingsRow>
       </BoxedList>
 
       <BoxedList
-        title={_('Local Dictionaries')}
+        title={_('Dictionaries & Vocabulary')}
         data-setting-id='settings.language.dictionaries'
         cardClassName='overflow-hidden'
       >
         <NavigationRow
           title={_('Local Dictionaries')}
-          status={_('StarDict, MDict, DICT, Slob, Babylon, Yomitan & Web')}
+          status={_('Offline files, Web & mobile apps')}
           onClick={() => setShowCustomDictionaries(true)}
-          className='h-14'
         />
-      </BoxedList>
-
-      <BoxedList
-        title={_('Word Lens')}
-        data-setting-id='settings.language.wordlens'
-        cardClassName='overflow-hidden'
-      >
         <NavigationRow
           icon={PiTranslate}
           title={_('Word Lens')}
-          status={_('Show a short native-language hint above difficult words.')}
+          status={viewSettings.wordLensEnabled ? _('On') : _('Off')}
           onClick={() => setShowWordLens(true)}
+          data-setting-id='settings.language.wordlens'
         />
       </BoxedList>
 
       <BoxedList title={_('Translation')} data-setting-id='settings.language.translationEnabled'>
-        <SettingsSwitchRow
-          label={_('Enable Translation')}
-          description={
-            bookKey && !translationAvailable ? _('Not available for this book.') : undefined
-          }
-          checked={translationEnabled}
-          onChange={() => setTranslationEnabled(!translationEnabled)}
-          disabled={!bookKey || (!translationAvailable && !translationEnabled)}
-        />
-        <SettingsSwitchRow
-          label={_('Show Source Text')}
-          checked={showTranslateSource}
-          onChange={() => setShowTranslateSource(!showTranslateSource)}
-        />
-        <SettingsRow label={_('TTS Text')} data-setting-id='settings.language.ttsTextTranslation'>
-          <SettingsSelect
-            value={ttsReadAloudText}
-            onChange={handleSelectTTSText}
-            ariaLabel={_('TTS Text')}
-            options={getTTSTextOptions()}
+        {bookKey && (
+          <SettingsSwitchRow
+            label={_('Enable Translation')}
+            description={
+              !translationAvailable ? _('Not available for this book.') : undefined
+            }
+            checked={translationEnabled}
+            onChange={() => setTranslationEnabled(!translationEnabled)}
+            disabled={!translationAvailable && !translationEnabled}
           />
-        </SettingsRow>
+        )}
         <SettingsRow
           label={_('Translation Service')}
           data-setting-id='settings.language.translationProvider'
@@ -539,6 +611,25 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
             options={getTargetLangOptions()}
           />
         </SettingsRow>
+        <SettingsSwitchRow
+          label={_('Show Source Text')}
+          checked={showTranslateSource}
+          onChange={() => setShowTranslateSource(!showTranslateSource)}
+        />
+        <SettingsRow label={_('TTS Text')} data-setting-id='settings.language.ttsTextTranslation'>
+          <SettingsSelect
+            value={ttsReadAloudText}
+            onChange={handleSelectTTSText}
+            ariaLabel={_('TTS Text')}
+            options={getTTSTextOptions()}
+          />
+        </SettingsRow>
+        <NavigationRow
+          title={_('Translated Text Appearance')}
+          status={`${Math.round(translationOpacity * 100)}%`}
+          onClick={() => setShowTranslationAppearance(true)}
+          data-setting-id='settings.language.translatedText'
+        />
         <NavigationRow
           title={_('Custom Translators')}
           onClick={handleOpenCustomTranslators}
@@ -546,100 +637,18 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
         />
       </BoxedList>
 
-      <BoxedList title={_('Translated Text')} data-setting-id='settings.language.translatedText'>
-        <SettingsRow label={_('Font')}>
-          <SettingsSelect
-            value={translationFont}
-            onChange={(e) => setTranslationFont(e.target.value)}
-            ariaLabel={_('Font')}
-            options={translationFontOptions}
-          />
-        </SettingsRow>
-        <SettingsRow label={_('Font Style')}>
-          <SettingsSelect
-            value={translationFontStyle}
-            onChange={(e) => setTranslationFontStyle(e.target.value)}
-            ariaLabel={_('Font Style')}
-            options={translationFontStyleOptions}
-          />
-        </SettingsRow>
-        <SettingsRow label={_('Font Size')}>
-          <SettingsSelect
-            value={String(translationFontSize)}
-            onChange={(e) => setTranslationFontSize(Number(e.target.value) || 1)}
-            ariaLabel={_('Font Size')}
-            options={translationFontSizeOptions}
-          />
-        </SettingsRow>
-        <SettingsRow
-          label={_('Text Color')}
-          description={translationColor ? translationColor : _('Default')}
-        >
-          <div className='flex items-center gap-2'>
-            {translationColor && (
-              <button
-                type='button'
-                onClick={() => setTranslationColor('')}
-                className='btn btn-ghost btn-xs eink-bordered shrink-0'
-              >
-                {_('Default')}
-              </button>
-            )}
-            <ColorInput
-              label={_('Text Color')}
-              value={colorDraft ?? (translationColor || '#808080')}
-              onChange={setColorDraft}
-              onCommit={() => {
-                if (colorDraft) setTranslationColor(colorDraft);
-                setColorDraft(null);
-              }}
-              showPickerIcon
-              pickerPosition='right'
-            />
-          </div>
-        </SettingsRow>
-        <SettingsRow label={_('Opacity')}>
-          <div className='flex items-center gap-2'>
-            <input
-              type='range'
-              className='range range-sm eink-bordered w-32'
-              min={MIN_TRANSLATION_OPACITY}
-              max={1}
-              step={TRANSLATION_OPACITY_STEP}
-              value={translationOpacity}
-              aria-label={_('Opacity')}
-              onChange={(e) => setTranslationOpacity(Number(e.target.value))}
-            />
-            <span className='text-base-content/70 w-10 text-end text-sm tabular-nums'>
-              {Math.round(translationOpacity * 100)}%
-            </span>
-          </div>
-        </SettingsRow>
-        <SettingsSwitchRow
-          label={_('Hide Embedded Translation')}
-          description={_('Translations in bilingual EPUBs')}
-          checked={hideEmbeddedTranslation}
-          onChange={() => setHideEmbeddedTranslation(!hideEmbeddedTranslation)}
-        />
-      </BoxedList>
-
       {(isCJKEnv() || view?.language.isCJK) && (
-        <BoxedList title={_('Punctuation')} data-setting-id='settings.language.quotationMarks'>
+        <BoxedList title={_('CJK Typography')} data-setting-id='settings.language.quotationMarks'>
           <SettingsSwitchRow
             label={_('Replace Quotation Marks')}
             description={_('Enabled only in vertical layout.')}
             checked={replaceQuotationMarks}
             onChange={() => setReplaceQuotationMarks(!replaceQuotationMarks)}
           />
-        </BoxedList>
-      )}
-
-      {(isCJKEnv() || view?.language.isCJK) && (
-        <BoxedList
-          title={_('Convert Simplified and Traditional Chinese')}
-          data-setting-id='settings.language.chineseConversion'
-        >
-          <SettingsRow label={_('Convert Mode')}>
+          <SettingsRow
+            label={_('Convert Simplified and Traditional Chinese')}
+            data-setting-id='settings.language.chineseConversion'
+          >
             <SettingsSelect
               value={getConvertModeOption().value}
               onChange={handleSelectConvertMode}
@@ -649,6 +658,16 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
           </SettingsRow>
         </BoxedList>
       )}
+
+      <div className='flex justify-end pt-2'>
+        <button
+          type='button'
+          className='btn btn-ghost btn-sm text-error'
+          onClick={handleReset}
+        >
+          {_('Reset Settings')}
+        </button>
+      </div>
     </div>
   );
 };

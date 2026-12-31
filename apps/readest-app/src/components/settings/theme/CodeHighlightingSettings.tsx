@@ -27,7 +27,7 @@ const CodeHighlightingSettings: React.FC<CodeHighlightingSettingsProps> = ({
         checked={codeHighlighting}
         onChange={() => onToggle(!codeHighlighting)}
       />
-      <SettingsRow label={_('Code Language')}>
+      <SettingsRow label={_('Code Language')} disabled={!codeHighlighting}>
         <SettingsSelect
           value={codeLanguage}
           onChange={(event) => onLanguageChange(event.target.value as CodeLanguage)}

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { FiDownload, FiUpload } from 'react-icons/fi';
 import {
   applyCustomTheme,
   CustomTheme,
@@ -26,6 +27,9 @@ import {
   saveViewSettings,
 } from '@/helpers/settings';
 import { useBackgroundTexture } from '@/hooks/useBackgroundTexture';
+import { useEinkMode } from '@/hooks/useEinkMode';
+import { useEinkRefreshSupported } from '@/hooks/useEinkRefreshSupported';
+import { applyPageTurnAttributes } from '@/app/reader/hooks/useCapturedTurn';
 import { manageSyntaxHighlighting } from '@/utils/highlightjs';
 import { refreshViewDialogueHighlight } from '@/utils/dialogueHighlight';
 import { SettingsPanelPanelProp } from './SettingsDialog';
@@ -35,7 +39,17 @@ import { useAtmosphereStore } from '@/store/atmosphereStore';
 import { DefaultHighlightColor, HighlightColor, UserHighlightColor } from '@/types/book';
 import type { SystemSettings } from '@/types/settings';
 import clsx from 'clsx';
-import { ScopeSwitch, SectionTitle, SettingLabel } from './primitives';
+import {
+  BoxedList,
+  NavigationRow,
+  ScopeSwitch,
+  SectionTitle,
+  SettingsRow,
+  SettingsSelect,
+  SettingsSwitchRow,
+} from './primitives';
+import NumberInput from './NumberInput';
+import SubPageHeader from './SubPageHeader';
 import { HIGHLIGHT_COLOR_HEX } from '@/services/constants';
 import ThemeEditor from './theme/ThemeEditor';
 import ThemeModeSelector from './theme/ThemeModeSelector';
@@ -45,12 +59,20 @@ import HighlightColorsEditor from './theme/HighlightColorsEditor';
 import CodeHighlightingSettings from './theme/CodeHighlightingSettings';
 import DialogueHighlightSettings from './theme/DialogueHighlightSettings';
 import ReadingRulerSettings from './theme/ReadingRulerSettings';
-import { Toggle } from '../primitives/toggle';
+import MiscPanel from './MiscPanel';
+
+type ThemeSubPage =
+  | null
+  | 'background-texture'
+  | 'highlight-colors'
+  | 'reading-ruler'
+  | 'dialogue-highlight'
+  | 'code-highlighting'
+  | 'custom-css';
 
 const ThemePanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }) => {
   const _ = useTranslation();
   const {
-    isDarkMode,
     systemIsDarkMode,
     ambientIsDarkMode,
     getScopedTheme,
@@ -96,9 +118,28 @@ const ThemePanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
   const [invertImgColorInDark, setInvertImgColorInDark] = useState(
     viewSettings.invertImgColorInDark,
   );
+  const [dimImagesInDark, setDimImagesInDark] = useState(!!viewSettings.dimImagesInDark);
+  const [applyThemeToPDF, setApplyThemeToPDF] = useState(!!viewSettings.applyThemeToPDF);
   const [transparentImageBackground, setTransparentImageBackground] = useState(
     !!viewSettings.transparentImageBackground,
   );
+  const [blueLightFilter, setBlueLightFilter] = useState(viewSettings.blueLightFilter ?? 0);
+  const [readerBrightness, setReaderBrightness] = useState(viewSettings.readerBrightness ?? 100);
+  const [contrast, setContrast] = useState(viewSettings.contrast ?? 100);
+  const [readerSaturation, setReaderSaturation] = useState(viewSettings.readerSaturation ?? 100);
+  const [themeTransferMessage, setThemeTransferMessage] = useState<string | null>(null);
+  const themeImportInputRef = useRef<HTMLInputElement | null>(null);
+  const [isEink, setIsEink] = useState(viewSettings.isEink);
+  const [isColorEink, setIsColorEink] = useState(viewSettings.isColorEink);
+  const [einkAutoRefreshInterval, setEinkAutoRefreshInterval] = useState(
+    viewSettings.einkAutoRefreshInterval,
+  );
+  const [hideBookshelfPageButtons, setHideBookshelfPageButtons] = useState(
+    settings.hideBookshelfPageButtons,
+  );
+  const einkRefreshSupported = useEinkRefreshSupported();
+  const { applyEinkMode } = useEinkMode();
+  const [activeSubPage, setActiveSubPage] = useState<ThemeSubPage>(null);
   const [editTheme, setEditTheme] = useState<CustomTheme | null>(null);
   const [customThemes, setCustomThemes] = useState<Theme[]>([]);
   const [showCustomThemeEditor, setShowCustomThemeEditor] = useState(false);
@@ -165,11 +206,34 @@ const ThemePanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
   const { applyBackgroundTexture } = useBackgroundTexture();
   const { activate: activateAtmosphere, deactivate: deactivateAtmosphere } = useAtmosphereStore();
 
+  const einkAutoRefreshIntervalOptions = [
+    { value: '0', label: _('Off') },
+    { value: '5', label: _('Every 5 pages') },
+    { value: '10', label: _('Every 10 pages') },
+    { value: '15', label: _('Every 15 pages') },
+    { value: '20', label: _('Every 20 pages') },
+  ];
+  const currentInterval = String(einkAutoRefreshInterval);
+  const einkAutoRefreshIntervalChoices = einkAutoRefreshIntervalOptions.some(
+    (opt) => opt.value === currentInterval,
+  )
+    ? einkAutoRefreshIntervalOptions
+    : [...einkAutoRefreshIntervalOptions, { value: currentInterval, label: currentInterval }];
+
   const handleReset = () => {
     resetToDefaults({
       overrideColor: setOverrideColor,
       invertImgColorInDark: setInvertImgColorInDark,
+      dimImagesInDark: setDimImagesInDark,
+      applyThemeToPDF: setApplyThemeToPDF,
       transparentImageBackground: setTransparentImageBackground,
+      blueLightFilter: setBlueLightFilter,
+      readerBrightness: setReaderBrightness,
+      contrast: setContrast,
+      readerSaturation: setReaderSaturation,
+      isEink: setIsEink,
+      isColorEink: setIsColorEink,
+      einkAutoRefreshInterval: setEinkAutoRefreshInterval,
       highlightOpacity: setHighlightOpacity,
       codeHighlighting: setcodeHighlighting,
       codeLanguage: setCodeLanguage,
@@ -188,6 +252,7 @@ const ThemePanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
       readingRulerLineThickness: setReadingRulerLineThickness,
     });
     resetThemeScopes();
+    setHideBookshelfPageButtons(false);
     setSelectedTextureId('none');
     setBackgroundOpacity(0.6);
     setBackgroundSize('cover');
@@ -236,6 +301,18 @@ const ThemePanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
   }, [invertImgColorInDark]);
 
   useEffect(() => {
+    if (dimImagesInDark === !!viewSettings.dimImagesInDark) return;
+    saveViewSettings(envConfig, bookKey, 'dimImagesInDark', dimImagesInDark);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dimImagesInDark]);
+
+  useEffect(() => {
+    if (applyThemeToPDF === !!viewSettings.applyThemeToPDF) return;
+    saveViewSettings(envConfig, bookKey, 'applyThemeToPDF', applyThemeToPDF);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applyThemeToPDF]);
+
+  useEffect(() => {
     if (transparentImageBackground === !!viewSettings.transparentImageBackground) return;
     saveViewSettings(envConfig, bookKey, 'transparentImageBackground', transparentImageBackground);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -246,6 +323,74 @@ const ThemePanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
     saveViewSettings(envConfig, bookKey, 'overrideColor', overrideColor);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overrideColor]);
+
+  useEffect(() => {
+    if (blueLightFilter === (viewSettings.blueLightFilter ?? 0)) return;
+    saveViewSettings(envConfig, bookKey, 'blueLightFilter', blueLightFilter, false, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blueLightFilter]);
+
+  useEffect(() => {
+    if (readerBrightness === (viewSettings.readerBrightness ?? 100)) return;
+    saveViewSettings(envConfig, bookKey, 'readerBrightness', readerBrightness);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readerBrightness]);
+
+  useEffect(() => {
+    if (contrast === (viewSettings.contrast ?? 100)) return;
+    saveViewSettings(envConfig, bookKey, 'contrast', contrast);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contrast]);
+
+  useEffect(() => {
+    if (readerSaturation === (viewSettings.readerSaturation ?? 100)) return;
+    saveViewSettings(envConfig, bookKey, 'readerSaturation', readerSaturation);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readerSaturation]);
+
+  useEffect(() => {
+    if (isEink === viewSettings.isEink) return;
+    const saveEink = async () => {
+      await saveViewSettings(envConfig, bookKey, 'isEink', isEink);
+      const view = getView(bookKey);
+      const vs = getViewSettings(bookKey);
+      const isFixed = !!(bookKey && useBookDataStore.getState().getBookData(bookKey)?.isFixedLayout);
+      if (view && vs) applyPageTurnAttributes(view, vs, isFixed);
+    };
+    void saveEink();
+    if (isEink) {
+      getView(bookKey)?.renderer.setAttribute('eink', '');
+    } else {
+      getView(bookKey)?.renderer.removeAttribute('eink');
+    }
+    applyEinkMode(isEink);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEink]);
+
+  useEffect(() => {
+    if (isColorEink === viewSettings.isColorEink) return;
+    saveViewSettings(envConfig, bookKey, 'isColorEink', isColorEink);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isColorEink]);
+
+  useEffect(() => {
+    if (einkAutoRefreshInterval === viewSettings.einkAutoRefreshInterval) return;
+    saveViewSettings(
+      envConfig,
+      bookKey,
+      'einkAutoRefreshInterval',
+      einkAutoRefreshInterval,
+      false,
+      false,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [einkAutoRefreshInterval]);
+
+  useEffect(() => {
+    if (hideBookshelfPageButtons === settings.hideBookshelfPageButtons) return;
+    saveSysSettings(envConfig, 'hideBookshelfPageButtons', hideBookshelfPageButtons);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hideBookshelfPageButtons]);
 
   useEffect(() => {
     if (highlightOpacity === viewSettings.highlightOpacity) return;
@@ -508,6 +653,72 @@ const ThemePanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
     }
   };
 
+  const handleExportCustomThemes = async () => {
+    const list = settings.globalReadSettings.customThemes ?? [];
+    if (list.length === 0) return;
+    const filename = 'readest-themes.json';
+    const content = JSON.stringify(list, null, 2);
+    if (appService?.saveFile) {
+      const saved = await appService.saveFile(filename, content, { mimeType: 'application/json' });
+      if (saved) {
+        setThemeTransferMessage(_('Themes exported'));
+        setTimeout(() => setThemeTransferMessage(null), 2500);
+      }
+      return;
+    }
+    const blob = new Blob([content], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setThemeTransferMessage(_('Themes exported'));
+    setTimeout(() => setThemeTransferMessage(null), 2500);
+  };
+
+  const handleImportCustomThemes = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const items: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+      let imported = 0;
+      for (const item of items) {
+        if (
+          item &&
+          typeof item === 'object' &&
+          typeof (item as CustomTheme).name === 'string' &&
+          typeof (item as CustomTheme).label === 'string' &&
+          (item as CustomTheme).colors?.light?.bg &&
+          (item as CustomTheme).colors?.light?.fg &&
+          (item as CustomTheme).colors?.light?.primary &&
+          (item as CustomTheme).colors?.dark?.bg &&
+          (item as CustomTheme).colors?.dark?.fg &&
+          (item as CustomTheme).colors?.dark?.primary
+        ) {
+          const ct = item as CustomTheme;
+          applyCustomTheme(ct);
+          saveCustomTheme(envConfig, settings, ct);
+          imported++;
+        }
+      }
+      if (imported > 0) {
+        setSettings({ ...settings });
+        setThemeTransferMessage(_('Imported {{count}} themes', { count: imported }));
+      } else {
+        setThemeTransferMessage(_('No valid themes found in file'));
+      }
+    } catch {
+      setThemeTransferMessage(_('Invalid JSON file'));
+    }
+    setTimeout(() => setThemeTransferMessage(null), 3000);
+  };
+
   const handleImportImage = () => {
     selectFiles({ type: 'images', multiple: true }).then(async (result) => {
       if (result.error || result.files.length === 0) return;
@@ -574,6 +785,154 @@ const ThemePanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
     saveHighlightSettings({ defaultHighlightLabels: labels });
   };
 
+  const getActiveTextureLabel = () => {
+    if (!selectedTextureId || selectedTextureId === 'none') return _('None');
+    const predefined = PREDEFINED_TEXTURES.find((t) => t.id === selectedTextureId);
+    if (predefined) return _(predefined.name);
+    const custom = customTextures.find((t) => t.id === selectedTextureId);
+    return custom?.name || _('Custom');
+  };
+
+  if (activeSubPage === 'background-texture') {
+    return (
+      <div className='my-4 space-y-4'>
+        <SubPageHeader
+          parentLabel={_('Theme')}
+          currentLabel={_('Background Image')}
+          onBack={() => setActiveSubPage(null)}
+        />
+        <BackgroundTextureSelector
+          predefinedTextures={PREDEFINED_TEXTURES}
+          customTextures={customTextures.filter((t) => !t.deletedAt)}
+          scope={textureScope}
+          onScopeChange={handleScopeChange}
+          selectedTextureId={selectedTextureId}
+          backgroundOpacity={backgroundOpacity}
+          backgroundSize={backgroundSize}
+          onTextureSelect={handleTextureSelect}
+          onOpacityChange={setBackgroundOpacity}
+          onSizeChange={setBackgroundSize}
+          onImportImage={handleImportImage}
+          onDeleteTexture={handleDeleteCustomTexture}
+          data-setting-id='settings.color.backgroundTexture'
+        />
+      </div>
+    );
+  }
+
+  if (activeSubPage === 'highlight-colors') {
+    return (
+      <div className='my-4 space-y-4'>
+        <SubPageHeader
+          parentLabel={_('Theme')}
+          currentLabel={_('Highlight Colors')}
+          onBack={() => setActiveSubPage(null)}
+        />
+        <HighlightColorsEditor
+          customHighlightColors={customHighlightColors}
+          userHighlightColors={userHighlightColors}
+          defaultHighlightLabels={defaultHighlightLabels}
+          highlightOpacity={highlightOpacity}
+          onCustomHighlightColorsChange={handleCustomHighlightColorsChange}
+          onUserHighlightColorsChange={handleUserHighlightColorsChange}
+          onDefaultHighlightLabelsChange={handleDefaultHighlightLabelsChange}
+          onOpacityChange={setHighlightOpacity}
+          data-setting-id='settings.color.highlightColors'
+        />
+      </div>
+    );
+  }
+
+  if (activeSubPage === 'reading-ruler') {
+    return (
+      <div className='my-4 space-y-4'>
+        <SubPageHeader
+          parentLabel={_('Theme')}
+          currentLabel={_('Reading Ruler')}
+          onBack={() => setActiveSubPage(null)}
+        />
+        <ReadingRulerSettings
+          enabled={readingRulerEnabled}
+          lines={readingRulerLines}
+          opacity={readingRulerOpacity}
+          color={readingRulerColor}
+          rulerStyle={readingRulerStyle}
+          lineColor={readingRulerLineColor}
+          lineThickness={readingRulerLineThickness}
+          onStyleChange={setReadingRulerStyle}
+          onLineColorChange={setReadingRulerLineColor}
+          onLineThicknessChange={setReadingRulerLineThickness}
+          onEnabledChange={setReadingRulerEnabled}
+          onLinesChange={setReadingRulerLines}
+          onOpacityChange={setReadingRulerOpacity}
+          onColorChange={setReadingRulerColor}
+          data-setting-id='settings.color.readingRuler'
+        />
+      </div>
+    );
+  }
+
+  if (activeSubPage === 'dialogue-highlight') {
+    return (
+      <div className='my-4 space-y-4'>
+        <SubPageHeader
+          parentLabel={_('Theme')}
+          currentLabel={_('Dialogue Highlighting')}
+          onBack={() => setActiveSubPage(null)}
+        />
+        <DialogueHighlightSettings
+          dialogueHighlight={dialogueHighlight}
+          customBackground={dialogueHighlightCustomColor}
+          backgroundColor={dialogueHighlightColor}
+          customTextColor={dialogueHighlightCustomTextColor}
+          textColor={dialogueHighlightTextColor}
+          onToggle={setDialogueHighlight}
+          onCustomBackgroundToggle={setDialogueHighlightCustomColor}
+          onBackgroundColorChange={setDialogueHighlightColor}
+          onCustomTextColorToggle={setDialogueHighlightCustomTextColor}
+          italic={dialogueHighlightItalic}
+          weight={dialogueHighlightWeight}
+          onWeightChange={setDialogueHighlightWeight}
+          onTextColorChange={setDialogueHighlightTextColor}
+          onItalicToggle={setDialogueHighlightItalic}
+          data-setting-id='settings.color.dialogueHighlight'
+        />
+      </div>
+    );
+  }
+
+  if (activeSubPage === 'code-highlighting') {
+    return (
+      <div className='my-4 space-y-4'>
+        <SubPageHeader
+          parentLabel={_('Theme')}
+          currentLabel={_('Code Highlighting')}
+          onBack={() => setActiveSubPage(null)}
+        />
+        <CodeHighlightingSettings
+          codeHighlighting={codeHighlighting}
+          codeLanguage={codeLanguage}
+          onToggle={setcodeHighlighting}
+          onLanguageChange={setCodeLanguage}
+          data-setting-id='settings.color.codeHighlighting'
+        />
+      </div>
+    );
+  }
+
+  if (activeSubPage === 'custom-css') {
+    return (
+      <div className='my-4 space-y-4'>
+        <SubPageHeader
+          parentLabel={_('Theme')}
+          currentLabel={_('Custom CSS')}
+          onBack={() => setActiveSubPage(null)}
+        />
+        <MiscPanel bookKey={bookKey} onRegisterReset={() => {}} />
+      </div>
+    );
+  }
+
   return (
     // In editor mode the ThemeEditor owns its own top spacing (mt-6) and pins a
     // sticky Save/Cancel footer to the scroll bottom. Dropping the wrapper's
@@ -610,118 +969,235 @@ const ThemePanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
               onCreateTheme={() => setShowCustomThemeEditor(true)}
               data-setting-id='settings.color.themeColor'
             />
+            <div className='flex flex-wrap items-center justify-between gap-2 px-1'>
+              <div className='flex items-center gap-2'>
+                <input
+                  ref={themeImportInputRef}
+                  type='file'
+                  accept='.json,application/json'
+                  className='hidden'
+                  onChange={handleImportCustomThemes}
+                />
+                <button
+                  type='button'
+                  className='btn btn-ghost btn-xs gap-1.5'
+                  onClick={() => themeImportInputRef.current?.click()}
+                >
+                  <FiUpload size={13} />
+                  <span>{_('Import Themes')}</span>
+                </button>
+                {customThemes.length > 0 && (
+                  <button
+                    type='button'
+                    className='btn btn-ghost btn-xs gap-1.5'
+                    onClick={handleExportCustomThemes}
+                  >
+                    <FiDownload size={13} />
+                    <span>{_('Export Themes')}</span>
+                  </button>
+                )}
+              </div>
+              {themeTransferMessage && (
+                <span className='text-primary text-xs font-medium'>{themeTransferMessage}</span>
+              )}
+            </div>
           </div>
 
-          <label
-            data-setting-id='settings.color.invertImageInDarkMode'
-            className={clsx(
-              'flex items-center justify-between px-4',
-              !isDarkMode && 'cursor-not-allowed opacity-50',
-              isDarkMode && 'cursor-pointer',
-            )}
-          >
-            <SettingLabel>{_('Invert Image In Dark Mode')}</SettingLabel>
-            <Toggle
-              checked={invertImgColorInDark}
-              disabled={!isDarkMode}
-              onChange={() => setInvertImgColorInDark(!invertImgColorInDark)}
+          <BoxedList title={_('Colors & Display')}>
+            <SettingsSwitchRow
+              label={_('Override Book Color')}
+              checked={overrideColor}
+              onChange={() => setOverrideColor(!overrideColor)}
+              data-setting-id='settings.color.overrideBookColor'
             />
-          </label>
-
-          <label
-            data-setting-id='settings.color.transparentImageBackground'
-            className={clsx(
-              'flex items-center justify-between px-4',
-              isPDF ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-            )}
-          >
-            <SettingLabel>{_('Transparent Image Background')}</SettingLabel>
-            <Toggle
-              checked={transparentImageBackground}
-              disabled={isPDF}
-              onChange={() => setTransparentImageBackground(!transparentImageBackground)}
+            <SettingsSwitchRow
+              label={_('Apply Theme to PDFs')}
+              description={_('Recolor PDF pages to match the selected theme')}
+              checked={applyThemeToPDF}
+              onChange={() => setApplyThemeToPDF(!applyThemeToPDF)}
+              data-setting-id='settings.color.applyThemeToPDF'
             />
-          </label>
+            {scopedIsDarkMode && (
+              <SettingsSwitchRow
+                label={_('Dim Images in Dark Mode')}
+                description={_('Reduce image brightness without inverting colors')}
+                checked={dimImagesInDark}
+                onChange={() => setDimImagesInDark(!dimImagesInDark)}
+                data-setting-id='settings.color.dimImagesInDark'
+              />
+            )}
+            {scopedIsDarkMode && (
+              <SettingsSwitchRow
+                label={_('Invert Image In Dark Mode')}
+                checked={invertImgColorInDark}
+                onChange={() => setInvertImgColorInDark(!invertImgColorInDark)}
+                data-setting-id='settings.color.invertImageInDarkMode'
+              />
+            )}
+            {!isPDF && (
+              <SettingsSwitchRow
+                label={_('Transparent Image Background')}
+                checked={transparentImageBackground}
+                onChange={() => setTransparentImageBackground(!transparentImageBackground)}
+                data-setting-id='settings.color.transparentImageBackground'
+              />
+            )}
+            <SettingsRow
+              label={_('Blue Light Filter')}
+              description={_('Warm sepia tint for comfortable night reading')}
+              data-setting-id='settings.color.blueLightFilter'
+            >
+              <div className='flex items-center gap-3'>
+                <input
+                  type='range'
+                  min={0}
+                  max={80}
+                  step={5}
+                  value={blueLightFilter}
+                  onChange={(e) => setBlueLightFilter(Number(e.target.value))}
+                  aria-label={_('Blue Light Filter')}
+                  className='range range-xs range-primary w-28 sm:w-32'
+                />
+                <span className='text-base-content/70 w-10 text-right text-xs tabular-nums'>
+                  {blueLightFilter === 0 ? _('Off') : `${blueLightFilter}%`}
+                </span>
+              </div>
+            </SettingsRow>
+            <NumberInput
+              label={`${_('Content Brightness')} (%)`}
+              value={readerBrightness}
+              onChange={setReaderBrightness}
+              min={50}
+              max={150}
+              step={5}
+            />
+            <NumberInput
+              label={`${_('Content Contrast')} (%)`}
+              value={contrast}
+              onChange={setContrast}
+              min={50}
+              max={200}
+              step={5}
+            />
+            <SettingsRow
+              label={_('Saturation')}
+              description={_('Set to 0% for grayscale / black & white reading')}
+              data-setting-id='settings.color.saturation'
+            >
+              <div className='flex items-center gap-3'>
+                <input
+                  type='range'
+                  min={0}
+                  max={150}
+                  step={10}
+                  value={readerSaturation}
+                  onChange={(e) => setReaderSaturation(Number(e.target.value))}
+                  aria-label={_('Saturation')}
+                  className='range range-xs range-primary w-28 sm:w-32'
+                />
+                <span className='text-base-content/70 w-10 text-right text-xs tabular-nums'>
+                  {readerSaturation === 0 ? _('B&W') : `${readerSaturation}%`}
+                </span>
+              </div>
+            </SettingsRow>
+            <NavigationRow
+              title={_('Background Image')}
+              status={getActiveTextureLabel()}
+              onClick={() => setActiveSubPage('background-texture')}
+              data-setting-id='settings.color.backgroundTexture'
+            />
+          </BoxedList>
 
-          <label
-            data-setting-id='settings.color.overrideBookColor'
-            className='flex cursor-pointer items-center justify-between px-4'
-          >
-            <SettingLabel>{_('Override Book Color')}</SettingLabel>
-            <Toggle checked={overrideColor} onChange={() => setOverrideColor(!overrideColor)} />
-          </label>
+          <BoxedList title={_('Visual Aids & Highlights')}>
+            <NavigationRow
+              title={_('Highlight Colors')}
+              status={`${Math.round(highlightOpacity * 100)}%`}
+              onClick={() => setActiveSubPage('highlight-colors')}
+              data-setting-id='settings.color.highlightColors'
+            />
+            <NavigationRow
+              title={_('Reading Ruler')}
+              status={readingRulerEnabled ? _('On') : _('Off')}
+              onClick={() => setActiveSubPage('reading-ruler')}
+              data-setting-id='settings.color.readingRuler'
+            />
+            <NavigationRow
+              title={_('Dialogue Highlighting')}
+              status={
+                dialogueHighlight || dialogueHighlightCustomTextColor || dialogueHighlightItalic
+                  ? _('On')
+                  : _('Off')
+              }
+              onClick={() => setActiveSubPage('dialogue-highlight')}
+              data-setting-id='settings.color.dialogueHighlight'
+            />
+            <NavigationRow
+              title={_('Code Highlighting')}
+              status={codeHighlighting ? _('On') : _('Off')}
+              onClick={() => setActiveSubPage('code-highlighting')}
+              data-setting-id='settings.color.codeHighlighting'
+            />
+            <NavigationRow
+              title={_('Custom CSS')}
+              status={
+                viewSettings.userStylesheet?.trim() || viewSettings.userUIStylesheet?.trim()
+                  ? _('Active')
+                  : _('None')
+              }
+              onClick={() => setActiveSubPage('custom-css')}
+              data-setting-id='settings.custom.contentCss'
+            />
+          </BoxedList>
 
-          <BackgroundTextureSelector
-            predefinedTextures={PREDEFINED_TEXTURES}
-            customTextures={customTextures.filter((t) => !t.deletedAt)}
-            scope={textureScope}
-            onScopeChange={handleScopeChange}
-            selectedTextureId={selectedTextureId}
-            backgroundOpacity={backgroundOpacity}
-            backgroundSize={backgroundSize}
-            onTextureSelect={handleTextureSelect}
-            onOpacityChange={setBackgroundOpacity}
-            onSizeChange={setBackgroundSize}
-            onImportImage={handleImportImage}
-            onDeleteTexture={handleDeleteCustomTexture}
-            data-setting-id='settings.color.backgroundTexture'
-          />
+          <BoxedList title={_('E-Ink')} data-setting-id='settings.control.einkMode'>
+            <SettingsSwitchRow
+              label={_('E-Ink Mode')}
+              description={_('High contrast, crisp borders and no animations')}
+              checked={isEink}
+              onChange={() => setIsEink(!isEink)}
+              data-setting-id='settings.control.einkMode'
+            />
+            {isEink && (
+              <>
+                <SettingsSwitchRow
+                  label={_('Color E-Ink Mode')}
+                  checked={isColorEink}
+                  onChange={() => setIsColorEink(!isColorEink)}
+                  data-setting-id='settings.control.colorEinkMode'
+                />
+                {appService?.isAndroidApp && einkRefreshSupported && (
+                  <SettingsRow
+                    label={_('Auto Full Refresh')}
+                    data-setting-id='settings.control.autoFullRefresh'
+                  >
+                    <SettingsSelect
+                      value={String(einkAutoRefreshInterval)}
+                      onChange={(e) => setEinkAutoRefreshInterval(Number(e.target.value))}
+                      ariaLabel={_('Auto Full Refresh')}
+                      options={einkAutoRefreshIntervalChoices}
+                    />
+                  </SettingsRow>
+                )}
+                <SettingsSwitchRow
+                  label={_('Hide Bookshelf Buttons')}
+                  description={_('Previous and Next in the library')}
+                  checked={hideBookshelfPageButtons}
+                  onChange={() => setHideBookshelfPageButtons(!hideBookshelfPageButtons)}
+                  data-setting-id='settings.control.hideBookshelfPageButtons'
+                />
+              </>
+            )}
+          </BoxedList>
 
-          <HighlightColorsEditor
-            customHighlightColors={customHighlightColors}
-            userHighlightColors={userHighlightColors}
-            defaultHighlightLabels={defaultHighlightLabels}
-            highlightOpacity={highlightOpacity}
-            onCustomHighlightColorsChange={handleCustomHighlightColorsChange}
-            onUserHighlightColorsChange={handleUserHighlightColorsChange}
-            onDefaultHighlightLabelsChange={handleDefaultHighlightLabelsChange}
-            onOpacityChange={setHighlightOpacity}
-            data-setting-id='settings.color.highlightColors'
-          />
-
-          <ReadingRulerSettings
-            enabled={readingRulerEnabled}
-            lines={readingRulerLines}
-            opacity={readingRulerOpacity}
-            color={readingRulerColor}
-            rulerStyle={readingRulerStyle}
-            lineColor={readingRulerLineColor}
-            lineThickness={readingRulerLineThickness}
-            onStyleChange={setReadingRulerStyle}
-            onLineColorChange={setReadingRulerLineColor}
-            onLineThicknessChange={setReadingRulerLineThickness}
-            onEnabledChange={setReadingRulerEnabled}
-            onLinesChange={setReadingRulerLines}
-            onOpacityChange={setReadingRulerOpacity}
-            onColorChange={setReadingRulerColor}
-            data-setting-id='settings.color.readingRuler'
-          />
-
-          <CodeHighlightingSettings
-            codeHighlighting={codeHighlighting}
-            codeLanguage={codeLanguage}
-            onToggle={setcodeHighlighting}
-            onLanguageChange={setCodeLanguage}
-            data-setting-id='settings.color.codeHighlighting'
-          />
-
-          <DialogueHighlightSettings
-            dialogueHighlight={dialogueHighlight}
-            customBackground={dialogueHighlightCustomColor}
-            backgroundColor={dialogueHighlightColor}
-            customTextColor={dialogueHighlightCustomTextColor}
-            textColor={dialogueHighlightTextColor}
-            onToggle={setDialogueHighlight}
-            onCustomBackgroundToggle={setDialogueHighlightCustomColor}
-            onBackgroundColorChange={setDialogueHighlightColor}
-            onCustomTextColorToggle={setDialogueHighlightCustomTextColor}
-            italic={dialogueHighlightItalic}
-            weight={dialogueHighlightWeight}
-            onWeightChange={setDialogueHighlightWeight}
-            onTextColorChange={setDialogueHighlightTextColor}
-            onItalicToggle={setDialogueHighlightItalic}
-            data-setting-id='settings.color.dialogueHighlight'
-          />
+          <div className='flex justify-end pt-2'>
+            <button
+              type='button'
+              className='btn btn-ghost btn-sm text-error'
+              onClick={handleReset}
+            >
+              {_('Reset Settings')}
+            </button>
+          </div>
         </>
       )}
     </div>
