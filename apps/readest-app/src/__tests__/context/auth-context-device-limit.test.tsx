@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('@/utils/supabase', () => ({
+  isSelfHostedServerConfigured: () => true,
   supabase: {
     auth: {
       onAuthStateChange: (listener: Listener) => {

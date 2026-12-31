@@ -175,7 +175,14 @@ export const persistedBookshelfSchema: z.ZodType<BookshelfDefinition> = z
     coverOnly: z.boolean().optional(),
     filters: groupSchema(0),
     useGlobalGrouping: z.boolean().optional(),
-    groupBy: z.enum(Object.values(LibraryGroupByType)).optional(),
+    groupBy: z
+      .union([
+        z.enum(Object.values(LibraryGroupByType)),
+        z.custom<LibraryGroupByType>(
+          (v): v is LibraryGroupByType => typeof v === 'string' && v.startsWith('calibre:'),
+        ),
+      ])
+      .optional(),
     useGlobalSort: z.boolean().optional(),
     sort: bookshelfSortSchema,
     limit: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
