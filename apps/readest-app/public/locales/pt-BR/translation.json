@@ -158,7 +158,7 @@
   "Logged in as {{userDisplayName}}": "Conectado como {{userDisplayName}}",
   "Logged in": "Conectado",
   "View account details and quota": "Ver detalhes da conta e cota",
-  "Cloud File Transfers": "Transferências na nuvem",
+  "Cloud File Transfers": "Transferências de sincronização",
   "{{activeCount}} active, {{pendingCount}} pending": "{{activeCount}} ativos, {{pendingCount}} pendentes",
   "{{failedCount}} failed": "{{failedCount}} falharam",
   "Synced {{time}}": "Sincronizado {{time}}",
@@ -1836,7 +1836,7 @@
   "Google Drive": "Google Drive",
   "Sync your library, reading progress, and highlights with your Google Drive.": "Sincronize sua biblioteca, progresso de leitura e destaques com o seu Google Drive.",
   "Configured": "Configurado",
-  "Cloud Sync": "Sincronização na nuvem",
+  "Cloud Sync": "Sincronização",
   "Extra Large": "Extra grande",
   "Hint size": "Tamanho da dica",
   "Gloss text size above the word": "Tamanho do texto da dica sobre a palavra",
@@ -3745,5 +3745,6 @@
   "Send and receive supported files locally over your Wi-Fi/LAN network between nearby devices.": "Envie e receba arquivos suportados localmente pela sua rede Wi-Fi/LAN entre dispositivos próximos.",
   "Receive supported files locally while the app is open": "Receber arquivos suportados localmente enquanto o aplicativo estiver aberto",
   "Incoming files are added to your library after you accept each transfer request.": "Os arquivos recebidos são adicionados à sua biblioteca depois que você aceita cada transferência.",
-  "All formats supported by the app are accepted; unsupported file types are declined automatically.": "Todos os formatos suportados pelo aplicativo são aceitos; outros tipos de arquivo são recusados automaticamente."
+  "All formats supported by the app are accepted; unsupported file types are declined automatically.": "Todos os formatos suportados pelo aplicativo são aceitos; outros tipos de arquivo são recusados automaticamente.",
+  "Sync your library, reading progress, highlights, bookshelves, and settings through a dedicated sync folder.": "Sincronize sua biblioteca, progresso de leitura, destaques, estantes e configurações usando uma pasta dedicada de sincronização."
 }

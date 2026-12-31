@@ -222,7 +222,7 @@ const IntegrationsPanel: React.FC = () => {
           parentLabel={_('Integrations')}
           currentLabel={_('Sync Folder')}
           description={_(
-            'Sync your library, reading progress, highlights, bookshelves, and settings through a dedicated local or Syncthing folder.',
+            'Sync your library, reading progress, highlights, bookshelves, and settings through a dedicated sync folder.',
           )}
           onBack={() => setSubPage(null)}
         />
@@ -588,7 +588,7 @@ const IntegrationsPanel: React.FC = () => {
           <div
             className='divide-base-200 divide-y'
             role='group'
-            aria-label={_('Cloud sync providers')}
+            aria-label={_('Sync providers')}
           >
             {selfHostedConfigured && (
               <CloudProviderRow
