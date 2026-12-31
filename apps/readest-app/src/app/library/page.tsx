@@ -405,6 +405,10 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       params.set('shelf', shelfId);
       params.delete('tab');
       params.delete('group');
+      params.delete('sort');
+      params.delete('order');
+      params.delete('thenSort');
+      params.delete('thenOrder');
       navigateToLibrary(router, params.toString());
     },
     [router],

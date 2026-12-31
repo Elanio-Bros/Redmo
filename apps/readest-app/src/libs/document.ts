@@ -972,11 +972,12 @@ export class DocumentLoader {
           await this.file.slice(0, Math.min(512, this.file.size)).arrayBuffer(),
         );
         const {
-          ComicArchiveError,
           computeComicCacheKey,
           detectComicContainer,
+          isNativeComicDisabledError,
           makeNativeComicArchiveLoader,
           makeTarLoader,
+          makeWasmComicArchiveLoader,
         } = await import('@/libs/comicArchive');
         const container = detectComicContainer(headerBytes);
         if (container === 'tar' || (this.isCBT() && container === 'unknown')) {
@@ -991,17 +992,20 @@ export class DocumentLoader {
           this.isCB7()
         ) {
           const { isTauriAppPlatform } = await import('@/services/environment');
-          if (!isTauriAppPlatform()) {
-            throw new ComicArchiveError('UNSUPPORTED_WEB');
+          let loader;
+          if (isTauriAppPlatform() && this.nativeFilePath) {
+            try {
+              const cacheKey = computeComicCacheKey(this.nativeFilePath, this.file.size);
+              loader = await makeNativeComicArchiveLoader(this.nativeFilePath, cacheKey);
+            } catch (nativeErr) {
+              if (!isNativeComicDisabledError(nativeErr)) {
+                throw nativeErr;
+              }
+            }
           }
-          if (!this.nativeFilePath) {
-            throw new ComicArchiveError(
-              'IO_ERROR',
-              'Native file path is required to open RAR/7z comic archives.',
-            );
+          if (!loader) {
+            loader = await makeWasmComicArchiveLoader(this.file);
           }
-          const cacheKey = computeComicCacheKey(this.nativeFilePath, this.file.size);
-          const loader = await makeNativeComicArchiveLoader(this.nativeFilePath, cacheKey);
           book = await this.openComicWithLoader(loader);
           format =
             container === '7z' || (container === 'unknown' && this.isCB7()) ? 'CB7' : 'CBR';

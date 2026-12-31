@@ -1,6 +1,7 @@
 import type {
   LibrarySortByType,
   LibrarySecondarySortByType,
+  LibrarySortCriterion,
   LibraryCoverFitType,
   LibraryGroupByType,
 } from './settings';
@@ -78,6 +79,8 @@ export interface BookshelfDefinition {
   /** Missing on older definitions; all shelves inherit global sorting by default. */
   useGlobalSort?: boolean;
   sort: BookshelfSort;
+  /** Optional full multi-criterion sort priority list stored per bookshelf. */
+  sortOrder?: LibrarySortCriterion[];
   /** Hydrated from separate bounded replica records; never embedded in a definition. */
   manualOrder?: Record<string, string[]>;
   /** Original reorder time per scope, hydrated from item-order records. */

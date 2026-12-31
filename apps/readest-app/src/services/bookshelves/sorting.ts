@@ -56,12 +56,17 @@ export function resolveLibrarySortOrder(
     'by' | 'ascending' | 'thenBy' | 'thenAscending'
   > = getGlobalBookshelfSort(settings),
   params?: Pick<URLSearchParams, 'get'> | null,
+  storedOrderOverride?: LibrarySortCriterion[],
 ): LibrarySortCriterion[] {
   const seen = new Set<LibraryMetadataSortByType>();
   const result: LibrarySortCriterion[] = [];
+  const baseOrder =
+    Array.isArray(storedOrderOverride) && storedOrderOverride.length > 0
+      ? storedOrderOverride
+      : settings.librarySortOrder;
 
-  if (Array.isArray(settings.librarySortOrder)) {
-    for (const item of settings.librarySortOrder) {
+  if (Array.isArray(baseOrder)) {
+    for (const item of baseOrder) {
       if (item && isMetadataSortKey(item.by) && !seen.has(item.by)) {
         seen.add(item.by);
         result.push({ by: item.by, ascending: Boolean(item.ascending) });
@@ -87,8 +92,8 @@ export function resolveLibrarySortOrder(
   };
 
   const hasStoredOrder =
-    Array.isArray(settings.librarySortOrder) && settings.librarySortOrder.length > 0;
-  if (hasStoredOrder) {
+    Array.isArray(baseOrder) && baseOrder.length > 0;
+  if (hasStoredOrder && !storedOrderOverride) {
     const parseOrder = (value?: string | null) =>
       value === 'asc' ? true : value === 'desc' ? false : undefined;
     const urlSort = params?.get('sort');
@@ -168,12 +173,17 @@ export const resolveBookshelfSort = (shelf: BookshelfDefinition, globalSort: Boo
   shelf.useGlobalSort === false ? shelf.sort : globalSort;
 
 export const resolveBookshelfSortOrder = (
-  shelf: Pick<BookshelfDefinition, 'useGlobalSort' | 'sort'>,
+  shelf: Pick<BookshelfDefinition, 'useGlobalSort' | 'sort' | 'sortOrder'>,
   globalSortOrder?: LibrarySortCriterion[],
-): LibrarySortCriterion[] | undefined =>
-  shelf.useGlobalSort !== false && shelf.sort.by !== LibrarySortByType.Custom
-    ? globalSortOrder
-    : undefined;
+): LibrarySortCriterion[] | undefined => {
+  if (shelf.sort.by === LibrarySortByType.Custom) return undefined;
+  if (shelf.useGlobalSort === false) {
+    return Array.isArray(shelf.sortOrder) && shelf.sortOrder.length > 0
+      ? shelf.sortOrder
+      : undefined;
+  }
+  return globalSortOrder;
+};
 
 /** Metadata still orders unpinned items when a shelf has a manual order. */
 export const resolveBookshelfMetadataSort = (

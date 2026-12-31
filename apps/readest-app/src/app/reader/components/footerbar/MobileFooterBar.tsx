@@ -1,11 +1,13 @@
 import React from 'react';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { useBookDataStore } from '@/store/bookDataStore';
+import { isComicFormat } from '@/types/book';
 import { useThemeStore } from '@/store/themeStore';
 import { getHorizontalInsetStyle } from '@/utils/insets';
 import { FooterBarChildProps } from './types';
 import { NavigationPanel } from './NavigationPanel';
 import { FontLayoutPanel } from './FontLayoutPanel';
+import { ComicLayoutPanel } from './ComicLayoutPanel';
 import { ColorPanel } from './ColorPanel';
 import { NavigationBar } from './NavigationBar';
 
@@ -20,8 +22,10 @@ const MobileFooterBar: React.FC<FooterBarChildProps> = ({
   onSetActionTab,
 }) => {
   const isMobile = forceMobileLayout || window.innerWidth < 640 || window.innerHeight < 640;
-  // A fixed layout follows none of the text settings.
+  // A fixed layout follows none of the text settings, but comics get dedicated quick controls.
+  const isComic = useBookDataStore((s) => isComicFormat(s.getBookData(bookKey)?.book?.format));
   const hasFontPanel = useBookDataStore((s) => !s.getBookData(bookKey)?.isFixedLayout);
+  const hasLayoutPanel = hasFontPanel || isComic;
   const sliderHeight = useResponsiveSize(28);
   const hasSideInset = useThemeStore((s) => s.isIPhoneDuo || !!s.navigationBarInsets);
   // iPhone Duo's status-bar strip reports as a large left/right inset (#6307),
@@ -59,12 +63,22 @@ const MobileFooterBar: React.FC<FooterBarChildProps> = ({
           insetStyle={panelInsetStyle}
         />
       )}
+      {!hasFontPanel && isComic && (
+        <ComicLayoutPanel
+          bookKey={bookKey}
+          actionTab={actionTab}
+          bottomOffset={bottomOffset}
+          forceMobileLayout={forceMobileLayout}
+          insetStyle={panelInsetStyle}
+        />
+      )}
       <NavigationBar
         bookKey={bookKey}
         actionTab={actionTab}
         gridInsets={gridInsets}
         forceMobileLayout={forceMobileLayout}
-        hasFontPanel={hasFontPanel}
+        hasFontPanel={hasLayoutPanel}
+        isComic={isComic}
         insetStyle={barInsetStyle}
         onSetActionTab={onSetActionTab!}
       />

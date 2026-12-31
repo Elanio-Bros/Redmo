@@ -3,6 +3,7 @@ import { BOOKSHELF_GROUP_LABELS, BOOKSHELF_SORT_LABELS } from '@/services/booksh
 import {
   METADATA_SORT_BY_ORDER,
   getGlobalBookshelfSort,
+  resolveBookshelfSort,
   resolveLibrarySortOrder,
 } from '@/services/bookshelves/sorting';
 import { updateBookshelf } from '@/services/bookshelves/persistence';
@@ -45,21 +46,18 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
   const columns = settings.libraryColumns;
   const groupBy = ensureLibraryGroupByType(searchParams?.get('groupBy'), settings.libraryGroupBy);
   const globalSort = getGlobalBookshelfSort(settings, searchParams);
-  const customShelf = readBookshelves(settings).find(
-    (shelf) =>
-      shelf.id === (searchParams?.get('shelf') || 'default') &&
-      shelf.useGlobalSort === false &&
-      shelf.sort.by === 'custom',
-  );
-  const displayedSort = customShelf?.sort ?? globalSort;
+  const activeShelfId = searchParams?.get('shelf') || 'default';
+  const activeShelf = readBookshelves(settings).find((shelf) => shelf.id === activeShelfId);
+  const hasPerShelfSort = activeShelf?.useGlobalSort === false;
+  const displayedSort = activeShelf ? resolveBookshelfSort(activeShelf, globalSort) : globalSort;
   const sortBy = displayedSort.by;
   const primaryIsImplicit =
-    !customShelf &&
+    !hasPerShelfSort &&
     !searchParams?.get('sort') &&
     (settings.librarySortByAuto ?? true) &&
     globalSort.by !== settings.librarySortBy;
   const secondaryIsImplicit =
-    !customShelf &&
+    !hasPerShelfSort &&
     !searchParams?.get('thenSort') &&
     (!settings.libraryThenSortBy || settings.libraryThenSortBy === 'none') &&
     globalSort.thenBy !== 'none';
@@ -68,7 +66,12 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
     secondaryIsImplicit && globalSort.thenBy,
   ].filter(Boolean) as LibraryMetadataSortByType[];
 
-  const priorityOrder = resolveLibrarySortOrder(settings, globalSort, searchParams);
+  const priorityOrder = resolveLibrarySortOrder(
+    settings,
+    displayedSort,
+    hasPerShelfSort ? null : searchParams,
+    hasPerShelfSort ? activeShelf?.sortOrder : undefined,
+  );
   const commitQueueRef = React.useRef<Promise<void>>(Promise.resolve());
   const pendingCommitsRef = React.useRef(0);
   const latestPriorityOrderRef = React.useRef(priorityOrder);
@@ -135,14 +138,11 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
     navigateToLibrary(router, `${params.toString()}`);
   };
 
-  const applyShelfSortNavigation = async (mutateParams: (params: URLSearchParams) => void) => {
-    const params = new URLSearchParams(window.location.search);
-    // An explicit menu choice also exits the custom order enabled by a drop.
-    await updateBookshelf(envConfig, params.get('shelf') || 'default', (shelf) =>
-      shelf.sort.by === 'custom' ? { ...shelf, useGlobalSort: true } : shelf,
-    );
-    mutateParams(params);
-    navigateToLibrary(router, `${params.toString()}`);
+  const clearSortParams = (params: URLSearchParams) => {
+    params.delete('sort');
+    params.delete('order');
+    params.delete('thenSort');
+    params.delete('thenOrder');
   };
 
   const commitSortOrder = async (next: LibrarySortCriterion[]) => {
@@ -150,29 +150,25 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
     if (!primary) return;
     awaitingResolvedOrderRef.current = true;
 
-    await saveSysSettings(envConfig, 'librarySortCustom', false);
-    await saveSysSettings(envConfig, 'librarySortByAuto', false);
-    await saveSysSettings(envConfig, 'librarySortBy', primary.by);
-    await saveSysSettings(envConfig, 'librarySortAscending', primary.ascending);
-    await saveSysSettings(envConfig, 'libraryThenSortBy', secondary ? secondary.by : 'none');
-    await saveSysSettings(
-      envConfig,
-      'libraryThenSortAscending',
-      secondary ? secondary.ascending : true,
-    );
-    await saveSysSettings(envConfig, 'librarySortOrder', next);
+    const params = new URLSearchParams(window.location.search);
+    const targetShelfId = params.get('shelf') || 'default';
+    const nextSort = {
+      by: primary.by,
+      ascending: primary.ascending,
+      thenBy: secondary ? secondary.by : ('none' as const),
+      thenAscending: secondary ? secondary.ascending : true,
+    };
 
-    await applyShelfSortNavigation((params) => {
-      params.set('sort', primary.by);
-      params.set('order', primary.ascending ? 'asc' : 'desc');
-      if (secondary) {
-        params.set('thenSort', secondary.by);
-        params.set('thenOrder', secondary.ascending ? 'asc' : 'desc');
-      } else {
-        params.delete('thenSort');
-        params.delete('thenOrder');
-      }
-    });
+    // Save sort order per bookshelf so each shelf keeps its own independent order.
+    await updateBookshelf(envConfig, targetShelfId, (shelf) => ({
+      ...shelf,
+      useGlobalSort: false,
+      sort: nextSort,
+      sortOrder: next,
+    }));
+
+    clearSortParams(params);
+    navigateToLibrary(router, `${params.toString()}`);
   };
 
   const enqueueSortCommit = (task: () => Promise<void>) => {
@@ -200,12 +196,17 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
       return enqueueSortCommit(() => commitSortOrder(next));
     }
     return enqueueSortCommit(async () => {
-      await saveSysSettings(envConfig, 'librarySortCustom', true);
-      await saveSysSettings(envConfig, 'librarySortByAuto', false);
-
-      await applyShelfSortNavigation((params) => {
-        params.set('sort', LibrarySortByType.Custom);
-      });
+      const params = new URLSearchParams(window.location.search);
+      const targetShelfId = params.get('shelf') || 'default';
+      await updateBookshelf(envConfig, targetShelfId, (shelf) => ({
+        ...shelf,
+        useGlobalSort: false,
+        customSortFallback:
+          shelf.sort.by !== LibrarySortByType.Custom ? shelf.sort : shelf.customSortFallback,
+        sort: { ...shelf.sort, by: LibrarySortByType.Custom },
+      }));
+      clearSortParams(params);
+      navigateToLibrary(router, `${params.toString()}`);
     });
   };
 

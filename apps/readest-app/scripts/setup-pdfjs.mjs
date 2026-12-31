@@ -17,3 +17,6 @@ for (const file of ['annotation_layer_builder.css', 'text_layer_builder.css']) {
   const result = await processor.process(readFileSync(from, 'utf8'), { from, map: false });
   writeFileSync(`${dest}/${file}`, result.css);
 }
+
+// Copy AGPL-compatible libarchive.js (MIT + BSD-2-Clause WASM) worker assets for CBR/CB7 decoding
+cpx.copySync('node_modules/libarchive.js/dist/{worker-bundle.js,libarchive.wasm}', 'public/vendor/libarchive');

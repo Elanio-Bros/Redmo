@@ -720,3 +720,168 @@ export async function clearNativeComicCache(cacheKey: string): Promise<void> {
     // Best-effort cache cleanup
   }
 }
+
+// ---------------------------------------------------------------------------
+// WASM libarchive.js loader (MIT + libarchive BSD-2-Clause)
+// Supports RAR4, RAR5, 7z (CB7), TAR, and ZIP across Android, Desktop, & Web
+// with zero native vcpkg/NDK build dependencies.
+// ---------------------------------------------------------------------------
+
+let wasmArchiveInitialized = false;
+
+async function ensureWasmArchiveInitialized() {
+  const { Archive } = await import('libarchive.js');
+  if (!wasmArchiveInitialized) {
+    Archive.init({
+      workerUrl: '/vendor/libarchive/worker-bundle.js',
+    });
+    wasmArchiveInitialized = true;
+  }
+  return Archive;
+}
+
+/**
+ * Ensures `file` is a structured-cloneable browser `File` (Readest's `NativeFile`
+ * cannot be posted directly to a Web Worker).
+ */
+async function toCloneableFile(file: File): Promise<File> {
+  if (typeof File !== 'undefined' && Object.getPrototypeOf(file) === File.prototype) {
+    return file;
+  }
+  const buf = await file.arrayBuffer();
+  return new File([buf], file.name || 'comic.cbr', {
+    type: file.type || 'application/octet-stream',
+  });
+}
+
+/**
+ * WASM `libarchive.js` loader implementing `{ entries, loadText, loadBlob, getSize, getComment }`.
+ * Used automatically on Web and on Desktop/Android builds where native Rust `libarchive`
+ * (`comic-archive` Cargo feature) is not compiled in.
+ */
+export async function makeWasmComicArchiveLoader(file: File): Promise<ComicArchiveLoader> {
+  if (typeof Worker === 'undefined') {
+    throw new ComicArchiveError('UNSUPPORTED_WEB');
+  }
+  const Archive = await ensureWasmArchiveInitialized();
+  const cloneable = await toCloneableFile(file);
+
+  let reader: Awaited<ReturnType<typeof Archive.open>>;
+  try {
+    reader = await Archive.open(cloneable);
+  } catch (err) {
+    throw mapNativeComicError(err);
+  }
+
+  let encrypted: boolean | null = null;
+  try {
+    encrypted = await reader.hasEncryptedData();
+  } catch {
+    // Some archives don't report encryption metadata upfront.
+  }
+  if (encrypted) {
+    await reader.close().catch(() => {});
+    throw new ComicArchiveError('ENCRYPTED');
+  }
+
+  let rawFiles: Array<{ file: { name?: string; size?: number }; path?: string }> = [];
+  try {
+    rawFiles = (await reader.getFilesArray()) ?? [];
+  } catch (err) {
+    await reader.close().catch(() => {});
+    throw mapNativeComicError(err);
+  }
+
+  const normalizedToRawPath = new Map<string, string>();
+  const sizeMap = new Map<string, number>();
+  const lowerMap = new Map<string, string | null>();
+  const entries: ComicArchiveEntryMeta[] = [];
+
+  for (const item of rawFiles) {
+    const fileName = item?.file?.name ?? '';
+    const prefix = item?.path ? `${item.path.replace(/\/+$/, '')}/` : '';
+    const rawPath = `${prefix}${fileName}`;
+    const normalized = normalizeComicEntryName(rawPath);
+    if (!normalized || normalized.endsWith('/')) continue;
+    const size = Number(item?.file?.size ?? 0);
+    normalizedToRawPath.set(normalized, rawPath);
+    sizeMap.set(normalized, size);
+    const lower = normalized.toLowerCase();
+    const prev = lowerMap.get(lower);
+    lowerMap.set(lower, prev && prev !== normalized ? null : normalized);
+    entries.push({
+      filename: normalized,
+      directory: false,
+      uncompressedSize: size,
+    });
+  }
+
+  if (!entries.some((e) => isComicImageEntry(e.filename))) {
+    await reader.close().catch(() => {});
+    throw new ComicArchiveError('NO_IMAGES');
+  }
+
+  const resolveName = (name: string): string | null => {
+    const normalized = normalizeComicEntryName(name);
+    if (normalizedToRawPath.has(normalized)) return normalized;
+    return lowerMap.get(normalized.toLowerCase()) ?? null;
+  };
+
+  // Serialize single-file extractions against the ArchiveReader worker.
+  let extractQueue: Promise<unknown> = Promise.resolve();
+  const extractFile = (normalizedName: string): Promise<File> => {
+    const rawPath = normalizedToRawPath.get(normalizedName) ?? normalizedName;
+    const task = extractQueue.then(async () => {
+      try {
+        return await reader.extractSingleFile(rawPath);
+      } catch (err) {
+        throw mapNativeComicError(err);
+      }
+    });
+    extractQueue = task.catch(() => {});
+    return task;
+  };
+
+  const sortedImageNames = sortComicEntryNames(entries.map((e) => e.filename));
+  const prefetcher = createComicPagePrefetcher(sortedImageNames, async (normalizedName) => {
+    const extracted = await extractFile(normalizedName);
+    const mime = inferComicEntryMime(normalizedName, extracted.type || undefined);
+    return extracted.type === mime ? extracted : new Blob([extracted], { type: mime });
+  });
+
+  const loadBlob = async (name: string, type?: string): Promise<Blob | null> => {
+    const resolved = resolveName(name);
+    if (!resolved) return null;
+    if (isComicImageEntry(resolved)) {
+      return prefetcher.get(resolved, type);
+    }
+    const extracted = await extractFile(resolved);
+    const mime = inferComicEntryMime(resolved, type || extracted.type || undefined);
+    return extracted.type === mime ? extracted : new Blob([extracted], { type: mime });
+  };
+
+  const loadText = async (name: string): Promise<string | null> => {
+    const resolved = resolveName(name);
+    if (!resolved) return null;
+    const extracted = await extractFile(resolved);
+    return extracted.text();
+  };
+
+  const getSize = (name: string): number => {
+    const resolved = resolveName(name);
+    return resolved ? (sizeMap.get(resolved) ?? 0) : 0;
+  };
+
+  return {
+    entries,
+    loadText,
+    loadBlob,
+    getSize,
+    getComment: async () => null,
+  };
+}
+
+export function isNativeComicDisabledError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /disabled at build time|comic-archive|COMIC_ARCHIVE_UNAVAILABLE/i.test(msg);
+}

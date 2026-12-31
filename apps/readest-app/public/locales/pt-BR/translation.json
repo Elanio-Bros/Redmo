@@ -3694,5 +3694,14 @@
   "Sync Folder": "Pasta de Sincronização",
   "Sync with Sync Folder": "Sincronizar com Pasta de Sincronização",
   "Enable Sync Folder": "Ativar Pasta de Sincronização",
-  "Sync Folder requires direct filesystem access and is only available in the Desktop or Mobile app.": "A Pasta de Sincronização precisa de acesso direto ao sistema de arquivos e só está disponível nos apps Desktop ou Mobile."
+  "Sync Folder requires direct filesystem access and is only available in the Desktop or Mobile app.": "A Pasta de Sincronização precisa de acesso direto ao sistema de arquivos e só está disponível nos apps Desktop ou Mobile.",
+  "Comic Layout": "Layout de HQ",
+  "Reading Mode": "Modo de leitura",
+  "Paged": "Paginado",
+  "Webtoon": "Webtoon",
+  "Reading Direction": "Direção de leitura",
+  "Left to Right (Comic)": "Esq. → Dir. (HQ)",
+  "Right to Left (Manga)": "Dir. → Esq. (Mangá)",
+  "Trim Margins": "Recortar margens",
+  "Lock Horizontal Pan": "Travar arrasto lateral"
 }

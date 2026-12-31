@@ -1,0 +1,5 @@
+plugins/*/android/build
+plugins/*/android/.gradle
+gen/android/build
+gen/android/.gradle
+gen/android/app/build
