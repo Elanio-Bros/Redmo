@@ -3754,5 +3754,6 @@
   "Keep Newest": "O mais recente",
   "Keep Oldest": "O mais antigo",
   "Truncate Long Notes": "Recortar notas longas",
-  "Limit long highlights and notes to 3 lines in notes panels": "Limita destaques e notas longas a 3 linhas nos painéis de notas"
+  "Limit long highlights and notes to 3 lines in notes panels": "Limita destaques e notas longas a 3 linhas nos painéis de notas",
+  "Syncing in background...": "Sincronizando em segundo plano..."
 }

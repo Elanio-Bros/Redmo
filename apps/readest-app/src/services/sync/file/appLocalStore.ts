@@ -155,13 +155,32 @@ export const createAppLocalStore = ({
         useLibraryStore.getState().setLibrary(library);
       }
 
-      const existingIndex = library.findIndex((candidate) => candidate.hash === book.hash);
+      const normalizeFilename = (name?: string) =>
+        (name || '').trim().toLowerCase().replace(/^.*[/\\]/, '');
+      const incomingFilename = normalizeFilename(book.originalFilename);
+
+      const existingIndex = library.findIndex((candidate) => {
+        if (candidate.hash === book.hash) return true;
+        if (candidate.deletedAt || book.deletedAt) return false;
+        if (book.metaHash && candidate.metaHash && candidate.metaHash === book.metaHash) {
+          return true;
+        }
+        if (
+          incomingFilename &&
+          candidate.format === book.format &&
+          normalizeFilename(candidate.originalFilename) === incomingFilename
+        ) {
+          return true;
+        }
+        return false;
+      });
       if (existingIndex >= 0) {
         const existing = library[existingIndex]!;
-        // A newer live remote row is a re-import/revival of this hash. Replace
+        // A newer live remote row is a re-import/revival of the same hash. Replace
         // the older tombstone with the metadata-only row; every other duplicate
-        // remains an idempotent no-op.
+        // (including same metaHash or same format+filename) remains an idempotent no-op.
         if (
+          existing.hash !== book.hash ||
           !existing.deletedAt ||
           book.deletedAt ||
           (book.updatedAt ?? 0) <= (existing.deletedAt ?? 0)

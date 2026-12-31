@@ -86,7 +86,6 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
   syncNowDisabled = false,
 }) => {
   const _ = useTranslation();
-  const { settings } = useSettingsStore();
   const { envConfig } = useEnv();
 
   const isSyncing = useFileSyncStore((s) => s.byKind[kind]?.isSyncing ?? false);
@@ -152,52 +151,62 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
       return;
     }
 
-    try {
-      const provider = await createFileSyncProvider(kind, settings);
-      if (!provider) {
-        throw new FileSyncError('Sync backend is not available on this device', 'UNKNOWN');
-      }
-      const adapter = createAppDeviceSyncAdapter({
-        appService,
-        settings: useSettingsStore.getState().settings,
-        envConfig,
-      });
-      const strategy = stored.strategy === 'prompt' ? 'silent' : (stored.strategy ?? 'silent');
-      const result = await runDeviceScopedSync(provider, adapter, currentLibrary, {
-        strategy,
-        syncMode: stored.syncMode ?? 'merge',
-        conflictResolution: stored.conflictResolution ?? 'merge',
-        categories,
-        deviceId: deviceId as string,
-        backendId: kind,
-        onProgress: ({ book, index, total, action }) => {
-          const actionStr = action === 'downloading' ? _('Downloading') : _('Uploading');
-          updateProgress(
-            kind,
-            _('{{action}} {{n}} / {{total}}', { action: actionStr, n: index + 1, total }),
-            book.title || book.hash.slice(0, 8),
-          );
-        },
-      });
+    // Run sync in the background so the user can close Integrations and keep using the app.
+    eventDispatcher.dispatch('toast', {
+      type: 'info',
+      message: _('Syncing in background...'),
+    });
 
-      recordLibraryPass(kind, result);
-      const failure = formatSyncFailure(result, _);
-      setLastError(kind, failure);
-      if (!failure) {
-        await persist({ lastSyncedAt: Date.now() });
-        eventDispatcher.dispatch('toast', {
-          type: 'info',
-          message: _('{{count}} book(s) synced', { count: result.booksSynced }),
+    void (async () => {
+      try {
+        const provider = await createFileSyncProvider(kind, useSettingsStore.getState().settings);
+        if (!provider) {
+          throw new FileSyncError('Sync backend is not available on this device', 'UNKNOWN');
+        }
+        const adapter = createAppDeviceSyncAdapter({
+          appService,
+          settings: useSettingsStore.getState().settings,
+          envConfig,
         });
+        const strategy = stored.strategy === 'prompt' ? 'silent' : (stored.strategy ?? 'silent');
+        const result = await runDeviceScopedSync(provider, adapter, currentLibrary, {
+          strategy,
+          syncMode: stored.syncMode ?? 'merge',
+          conflictResolution: stored.conflictResolution ?? 'merge',
+          categories,
+          concurrency: appService?.isMobileApp ? 2 : 4,
+          fullSync: stored.fullSync ?? false,
+          deviceId: deviceId as string,
+          backendId: kind,
+          onProgress: ({ book, index, total, action }) => {
+            const actionStr = action === 'downloading' ? _('Downloading') : _('Uploading');
+            updateProgress(
+              kind,
+              _('{{action}} {{n}} / {{total}}', { action: actionStr, n: index + 1, total }),
+              book.title || book.hash.slice(0, 8),
+            );
+          },
+        });
+
+        recordLibraryPass(kind, result);
+        const failure = formatSyncFailure(result, _);
+        setLastError(kind, failure);
+        if (!failure) {
+          await persist({ lastSyncedAt: Date.now() });
+          eventDispatcher.dispatch('toast', {
+            type: 'info',
+            message: _('{{count}} book(s) synced', { count: result.booksSynced }),
+          });
+        }
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        setLastError(kind, message);
+        recordLibraryPassFailure(kind, message);
+        eventDispatcher.dispatch('toast', { type: 'error', message: formatSyncError(_, e) });
+      } finally {
+        endSync(kind);
       }
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      setLastError(kind, message);
-      recordLibraryPassFailure(kind, message);
-      eventDispatcher.dispatch('toast', { type: 'error', message: formatSyncError(_, e) });
-    } finally {
-      endSync(kind);
-    }
+    })();
   };
 
   return (

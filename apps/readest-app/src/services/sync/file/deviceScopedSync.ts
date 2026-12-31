@@ -252,12 +252,88 @@ const saveLastSeenPeerManifests = (
   }
 };
 
+const LOCAL_PUSHED_STORAGE_PREFIX = 'fork-sync-pushed-state:';
+
+interface LocalPushedState {
+  categoriesSig: string;
+  booksConfigTs: Record<string, number>;
+  uploadedCovers: Record<string, number>;
+  uploadedBooks: string[];
+  libraryHash?: string;
+  bookshelvesHash?: string;
+}
+
+const localPushedMemoryCache = new Map<string, Record<string, LocalPushedState>>();
+
+const readBackendPushedStore = (backendKey: string): Record<string, LocalPushedState> => {
+  const inMem = localPushedMemoryCache.get(backendKey);
+  if (inMem) return inMem;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(`${LOCAL_PUSHED_STORAGE_PREFIX}${backendKey}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, LocalPushedState>;
+        if (parsed && typeof parsed === 'object') {
+          localPushedMemoryCache.set(backendKey, parsed);
+          return parsed;
+        }
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  const empty: Record<string, LocalPushedState> = {};
+  localPushedMemoryCache.set(backendKey, empty);
+  return empty;
+};
+
+const loadLastPushedState = (backendKey: string, scopeKey: string): LocalPushedState => {
+  const existing = readBackendPushedStore(backendKey)[scopeKey];
+  if (!existing) {
+    return {
+      categoriesSig: '',
+      booksConfigTs: {},
+      uploadedCovers: {},
+      uploadedBooks: [],
+    };
+  }
+  return {
+    categoriesSig: existing.categoriesSig ?? '',
+    booksConfigTs: { ...(existing.booksConfigTs ?? {}) },
+    uploadedCovers: { ...(existing.uploadedCovers ?? {}) },
+    uploadedBooks: Array.isArray(existing.uploadedBooks) ? [...existing.uploadedBooks] : [],
+    libraryHash: existing.libraryHash,
+    bookshelvesHash: existing.bookshelvesHash,
+  };
+};
+
+const saveLastPushedState = (
+  backendKey: string,
+  scopeKey: string,
+  state: LocalPushedState,
+): void => {
+  const store = readBackendPushedStore(backendKey);
+  store[scopeKey] = state;
+  localPushedMemoryCache.set(backendKey, store);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(`${LOCAL_PUSHED_STORAGE_PREFIX}${backendKey}`, JSON.stringify(store));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+const yieldToUi = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
 export const clearPeerManifestCache = (backendKey?: string): void => {
   if (backendKey) {
     peerManifestMemoryCache.delete(backendKey);
+    localPushedMemoryCache.delete(backendKey);
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem(`${PEER_MANIFEST_STORAGE_PREFIX}${backendKey}`);
+        localStorage.removeItem(`${LOCAL_PUSHED_STORAGE_PREFIX}${backendKey}`);
       }
     } catch {
       // Ignore storage errors
@@ -273,7 +349,17 @@ export const clearPeerManifestCache = (backendKey?: string): void => {
       // Ignore storage errors
     }
   }
+  for (const key of Array.from(localPushedMemoryCache.keys())) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(`${LOCAL_PUSHED_STORAGE_PREFIX}${key}`);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
   peerManifestMemoryCache.clear();
+  localPushedMemoryCache.clear();
 };
 
 const computeBookConfigVersion = (config: BookConfig): number => {
@@ -733,6 +819,75 @@ export class DeviceScopedSyncEngine {
       syncMode === 'replace' ? [] : await listPeerDeviceIds(this.provider, deviceId);
     result.peerDevicesFound = peerIds.length;
 
+    const categoriesSig = `${categories.syncProgress ? 1 : 0}:${categories.syncNotes ? 1 : 0}`;
+    const lastPushed: LocalPushedState = fullSync
+      ? { categoriesSig: '', booksConfigTs: {}, uploadedCovers: {}, uploadedBooks: [] }
+      : loadLastPushedState(backendKey, manifestScopeKey);
+    const categoriesChanged = lastPushed.categoriesSig !== categoriesSig;
+    const nextPushed: LocalPushedState = {
+      categoriesSig,
+      booksConfigTs: categoriesChanged ? {} : { ...lastPushed.booksConfigTs },
+      uploadedCovers: { ...lastPushed.uploadedCovers },
+      uploadedBooks: [...lastPushed.uploadedBooks],
+      libraryHash: lastPushed.libraryHash,
+      bookshelvesHash: lastPushed.bookshelvesHash,
+    };
+    const pushedBooksSet = new Set<string>(nextPushed.uploadedBooks);
+    let manifestDirty = false;
+
+    // ── 0. Bookshelves FIRST (`devices/<deviceId>/bookshelves.json`) ─────────
+    // Sync bookshelves BEFORE adding newly discovered remote books so manual
+    // shelf memberships (`bookHashes`) and `default.excludedBookHashes` are
+    // already in place and remote books land in their right shelf, not Default.
+    if (categories.syncBookshelves && this.adapter.loadBookshelves) {
+      try {
+        const stripLocalOnly = (state?: BookshelfState): BookshelfState | undefined => {
+          if (!state) return undefined;
+          const rows: BookshelfState['rows'] = {};
+          for (const [id, row] of Object.entries(state.rows || {})) {
+            const { localOnly: _localOnly, ...cleanRow } = row;
+            rows[id] = cleanRow;
+          }
+          return {
+            rows,
+            ...(state.legacySettingsMigrated ? { legacySettingsMigrated: true } : {}),
+          };
+        };
+
+        let mergedShelves = stripLocalOnly(await this.adapter.loadBookshelves());
+        for (const peerId of peerIds) {
+          const env = safeParseJson<DeviceBookshelvesEnvelope>(
+            await this.provider.readText(buildDeviceBookshelvesPath(root, peerId)),
+          );
+          if (env?.schemaVersion === 1 && env.state) {
+            mergedShelves = mergeBookshelfStates(mergedShelves, stripLocalOnly(env.state));
+          }
+        }
+        if (mergedShelves) {
+          const cleanMerged = stripLocalOnly(mergedShelves)!;
+          if (strategy !== 'send' && this.adapter.saveBookshelves) {
+            await this.adapter.saveBookshelves(cleanMerged);
+          }
+          if (strategy !== 'receive') {
+            const shelvesHash = fnv1aHash(JSON.stringify(cleanMerged));
+            if (fullSync || shelvesHash !== nextPushed.bookshelvesHash) {
+              const out: DeviceBookshelvesEnvelope = {
+                schemaVersion: 1,
+                deviceId,
+                state: cleanMerged,
+                updatedAt: Date.now(),
+              };
+              await writeJson(this.provider, buildDeviceBookshelvesPath(root, deviceId), out);
+              nextPushed.bookshelvesHash = shelvesHash;
+            }
+          }
+          result.bookshelvesSynced = true;
+        }
+      } catch (e) {
+        console.warn('[deviceSync] bookshelves sync failed', e);
+      }
+    }
+
     // ── 1. Library index (books + tombstones) ────────────────────────────────
     const localByHash = new Map<string, Book>();
     for (const b of localBooks) localByHash.set(b.hash, b);
@@ -920,19 +1075,25 @@ export class DeviceScopedSyncEngine {
           }
 
           if (strategy !== 'receive') {
-            onProgress?.({ book, index: idx, total: totalWork, action: 'uploading' });
-            const payload = buildCategoryFilteredPayload(book, workingConfig, deviceId, {
-              syncProgress: categories.syncProgress,
-              syncNotes: categories.syncNotes,
-            });
-            await writeJson(
-              this.provider,
-              buildDeviceBookPath(root, deviceId, book.hash),
-              payload,
-            );
-            myManifestBooks[book.hash] = computeBookConfigVersion(workingConfig);
-            result.configsUploaded += 1;
-            touchedHashes.add(book.hash);
+            const version = computeBookConfigVersion(workingConfig);
+            myManifestBooks[book.hash] = version;
+            const prevPushedVersion = nextPushed.booksConfigTs[book.hash];
+            if (fullSync || prevPushedVersion !== version) {
+              onProgress?.({ book, index: idx, total: totalWork, action: 'uploading' });
+              const payload = buildCategoryFilteredPayload(book, workingConfig, deviceId, {
+                syncProgress: categories.syncProgress,
+                syncNotes: categories.syncNotes,
+              });
+              await writeJson(
+                this.provider,
+                buildDeviceBookPath(root, deviceId, book.hash),
+                payload,
+              );
+              nextPushed.booksConfigTs[book.hash] = version;
+              manifestDirty = true;
+              result.configsUploaded += 1;
+              touchedHashes.add(book.hash);
+            }
           }
         } catch (e) {
           failedBooks.push({
@@ -964,7 +1125,12 @@ export class DeviceScopedSyncEngine {
             }
           }
 
-          if (strategy !== 'receive' && hasLocalCover) {
+          const coverStamp = book.coverUpdatedAt ?? book.updatedAt ?? 1;
+          if (
+            strategy !== 'receive' &&
+            hasLocalCover &&
+            (fullSync || nextPushed.uploadedCovers[book.hash] !== coverStamp)
+          ) {
             const localCover = await localStore.loadBookCover(book);
             if (localCover) {
               const existingHead = await this.provider.head(blobCoverPath);
@@ -974,6 +1140,7 @@ export class DeviceScopedSyncEngine {
                 result.coversUploaded += 1;
                 touchedHashes.add(book.hash);
               }
+              nextPushed.uploadedCovers[book.hash] = coverStamp;
             }
           }
         } catch (e) {
@@ -987,49 +1154,102 @@ export class DeviceScopedSyncEngine {
       }
 
       // 2c. Book binaries (immutable blobs/books/<hash>/<filename>)
-      if (categories.syncBooks && strategy !== 'receive') {
-        try {
-          const blobBookPath = buildBlobBookFilePath(root, book);
-          const existingHead = await this.provider.head(blobBookPath);
-          if (existingHead) {
-            result.filesAlreadyInSync += 1;
-            newlyUploadedHashes.push(book.hash);
-          } else {
-            const localSource = await localStore.resolveLocalBookPath(book);
-            if (localSource && this.provider.uploadStream) {
-              await this.provider.ensureDir([
-                ...ancestorsOf(blobBookPath),
-                buildBlobBookDirPath(root, book.hash),
-              ]);
-              const ok = await this.provider.uploadStream(blobBookPath, localSource.path);
-              if (ok) {
-                result.filesUploaded += 1;
-                newlyUploadedHashes.push(book.hash);
-                touchedHashes.add(book.hash);
-              }
-            } else {
-              const bytes = await localStore.loadBookFile(book);
-              if (bytes) {
-                await this.provider.ensureDir([
-                  ...ancestorsOf(blobBookPath),
-                  buildBlobBookDirPath(root, book.hash),
-                ]);
-                await this.provider.writeBinary(blobBookPath, bytes.bytes);
-                result.filesUploaded += 1;
-                newlyUploadedHashes.push(book.hash);
-                touchedHashes.add(book.hash);
+      if (categories.syncBooks) {
+        const blobBookPath = buildBlobBookFilePath(root, book);
+
+        // Background pre-cache: download missing local book binaries from sync storage.
+        if (strategy !== 'send') {
+          try {
+            const hasLocalFile = (await localStore.resolveLocalBookPath(book)) !== null;
+            if (!hasLocalFile) {
+              const remoteHead = await this.provider.head(blobBookPath);
+              if (remoteHead) {
+                onProgress?.({ book, index: idx, total: totalWork, action: 'downloading' });
+                let downloaded = false;
+                if (this.provider.downloadStream && localStore.prepareLocalBookPath) {
+                  const destPath = await localStore.prepareLocalBookPath(book);
+                  downloaded = await this.provider.downloadStream(blobBookPath, destPath);
+                }
+                if (!downloaded) {
+                  const bytes = await this.provider.readBinary(blobBookPath);
+                  if (bytes) {
+                    await localStore.saveBookFile(book, bytes);
+                    downloaded = true;
+                  }
+                }
+                if (downloaded) {
+                  await localStore.updateBookMetadata({
+                    ...book,
+                    downloadedAt: Date.now(),
+                  });
+                  touchedHashes.add(book.hash);
+                }
               }
             }
+          } catch (e) {
+            failedBooks.push({
+              hash: book.hash,
+              title: book.title,
+              reason: e instanceof Error ? e.message : String(e),
+              phase: 'download',
+            });
           }
-        } catch (e) {
-          failedBooks.push({
-            hash: book.hash,
-            title: book.title,
-            reason: e instanceof Error ? e.message : String(e),
-            phase: 'upload-file',
-          });
+        }
+
+        if (strategy !== 'receive') {
+          try {
+            if (!fullSync && pushedBooksSet.has(book.hash)) {
+              result.filesAlreadyInSync += 1;
+              newlyUploadedHashes.push(book.hash);
+            } else {
+              const existingHead = await this.provider.head(blobBookPath);
+              if (existingHead) {
+                result.filesAlreadyInSync += 1;
+                newlyUploadedHashes.push(book.hash);
+                pushedBooksSet.add(book.hash);
+              } else {
+                const localSource = await localStore.resolveLocalBookPath(book);
+                if (localSource && this.provider.uploadStream) {
+                  await this.provider.ensureDir([
+                    ...ancestorsOf(blobBookPath),
+                    buildBlobBookDirPath(root, book.hash),
+                  ]);
+                  const ok = await this.provider.uploadStream(blobBookPath, localSource.path);
+                  if (ok) {
+                    result.filesUploaded += 1;
+                    newlyUploadedHashes.push(book.hash);
+                    pushedBooksSet.add(book.hash);
+                    touchedHashes.add(book.hash);
+                  }
+                } else {
+                  const bytes = await localStore.loadBookFile(book);
+                  if (bytes) {
+                    await this.provider.ensureDir([
+                      ...ancestorsOf(blobBookPath),
+                      buildBlobBookDirPath(root, book.hash),
+                    ]);
+                    await this.provider.writeBinary(blobBookPath, bytes.bytes);
+                    result.filesUploaded += 1;
+                    newlyUploadedHashes.push(book.hash);
+                    pushedBooksSet.add(book.hash);
+                    touchedHashes.add(book.hash);
+                  }
+                }
+              }
+            }
+          } catch (e) {
+            failedBooks.push({
+              hash: book.hash,
+              title: book.title,
+              reason: e instanceof Error ? e.message : String(e),
+              phase: 'upload-file',
+            });
+          }
         }
       }
+
+      // Yield between books so the UI stays responsive on mobile during large syncs.
+      await yieldToUi();
     });
 
     if (newlyUploadedHashes.length > 0) {
@@ -1040,8 +1260,8 @@ export class DeviceScopedSyncEngine {
       saveLastSeenPeerManifests(backendKey, manifestScopeKey, nextSeenByPeer);
     }
 
-    // Write THIS device's incremental manifest.json after pushing per-book configs.
-    if (strategy !== 'receive' && wantsConfigSync) {
+    // Write THIS device's incremental manifest.json only when configs changed or fullSync.
+    if (strategy !== 'receive' && wantsConfigSync && (fullSync || manifestDirty)) {
       try {
         const myManifest: DeviceSyncManifest = {
           version: 1,
@@ -1055,66 +1275,31 @@ export class DeviceScopedSyncEngine {
       }
     }
 
-    // Write THIS device's consolidated library.json (never touching peer files).
+    // Write THIS device's consolidated library.json only when its content changed.
     if (strategy !== 'receive') {
       try {
         const uploadedSet = new Set([...remoteUploadedHashes, ...newlyUploadedHashes]);
-        const myLibrary: RemoteLibraryIndex = {
-          schemaVersion: 1,
-          books: Array.from(mergedByHash.values()).map(stripDeviceLocalFields),
-          uploadedHashes: Array.from(uploadedSet),
-          updatedAt: Date.now(),
-        };
-        await writeJson(this.provider, buildDeviceLibraryPath(root, deviceId), myLibrary);
+        const cleanBooks = Array.from(mergedByHash.values()).map(stripDeviceLocalFields);
+        const uploadedList = Array.from(uploadedSet).sort();
+        const libHash = fnv1aHash(JSON.stringify({ books: cleanBooks, uploadedHashes: uploadedList }));
+        if (fullSync || libHash !== nextPushed.libraryHash) {
+          const myLibrary: RemoteLibraryIndex = {
+            schemaVersion: 1,
+            books: cleanBooks,
+            uploadedHashes: uploadedList,
+            updatedAt: Date.now(),
+          };
+          await writeJson(this.provider, buildDeviceLibraryPath(root, deviceId), myLibrary);
+          nextPushed.libraryHash = libHash;
+        }
       } catch {
         result.indexPushFailed = true;
       }
     }
 
-    // ── 3. Bookshelves (`devices/<deviceId>/bookshelves.json`) ───────────────
-    if (categories.syncBookshelves && this.adapter.loadBookshelves) {
-      try {
-        const stripLocalOnly = (state?: BookshelfState): BookshelfState | undefined => {
-          if (!state) return undefined;
-          const rows: BookshelfState['rows'] = {};
-          for (const [id, row] of Object.entries(state.rows || {})) {
-            const { localOnly: _localOnly, ...cleanRow } = row;
-            rows[id] = cleanRow;
-          }
-          return {
-            rows,
-            ...(state.legacySettingsMigrated ? { legacySettingsMigrated: true } : {}),
-          };
-        };
-
-        let mergedShelves = stripLocalOnly(await this.adapter.loadBookshelves());
-        for (const peerId of peerIds) {
-          const env = safeParseJson<DeviceBookshelvesEnvelope>(
-            await this.provider.readText(buildDeviceBookshelvesPath(root, peerId)),
-          );
-          if (env?.schemaVersion === 1 && env.state) {
-            mergedShelves = mergeBookshelfStates(mergedShelves, stripLocalOnly(env.state));
-          }
-        }
-        if (mergedShelves) {
-          const cleanMerged = stripLocalOnly(mergedShelves)!;
-          if (strategy !== 'send' && this.adapter.saveBookshelves) {
-            await this.adapter.saveBookshelves(cleanMerged);
-          }
-          if (strategy !== 'receive') {
-            const out: DeviceBookshelvesEnvelope = {
-              schemaVersion: 1,
-              deviceId,
-              state: cleanMerged,
-              updatedAt: Date.now(),
-            };
-            await writeJson(this.provider, buildDeviceBookshelvesPath(root, deviceId), out);
-          }
-          result.bookshelvesSynced = true;
-        }
-      } catch (e) {
-        console.warn('[deviceSync] bookshelves sync failed', e);
-      }
+    if (strategy !== 'receive') {
+      nextPushed.uploadedBooks = Array.from(pushedBooksSet);
+      saveLastPushedState(backendKey, manifestScopeKey, nextPushed);
     }
 
     // ── 4. Vocabulary (`devices/<deviceId>/vocabulary.json`) ─────────────────
