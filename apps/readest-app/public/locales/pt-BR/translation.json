@@ -3684,7 +3684,8 @@
   "This comic archive contains no supported image pages.": "Este arquivo de quadrinhos não contém páginas de imagem suportadas.",
   "This comic archive is password-protected or encrypted and cannot be opened.": "Este arquivo de quadrinhos é protegido por senha ou criptografado e não pode ser aberto.",
   "This comic archive uses an unsupported compression method.": "Este arquivo de quadrinhos usa um método de compressão não suportado.",
-  "This fork works 100% offline by default. You do not need an account to use WebDAV, S3, OPDS, Audiobookshelf, Local Dictionaries, or any local feature.": "Este fork funciona 100% offline por padrão. Você não precisa de uma conta para usar WebDAV, S3, OPDS, Audiobookshelf, Dicionários Locais ou qualquer recurso local.",
+  "Enter the URL and public anonymous key of your self-hosted server to enable account login and server synchronization.": "Informe a URL e a chave pública anônima do seu servidor próprio para ativar o login e a sincronização com o servidor.",
+  "Leave disabled if you do not run a self-hosted server.": "Deixe desativado se você não usa um servidor próprio.",
   "Try adjusting your search query or clearing active filters.": "Tente ajustar sua busca ou limpar os filtros ativos.",
   "Unable to load notes index.": "Não foi possível carregar o índice de notas.",
   "Uploads and shares book binaries across devices": "Envia e compartilha os arquivos dos livros entre dispositivos",
@@ -3723,5 +3724,16 @@
   "This folder is used exclusively to store system synchronization files (inside a Readest subfolder), separate from the app local data folder.": "Esta pasta é usada exclusivamente para armazenar os arquivos de sincronização do sistema (dentro da subpasta Readest), separada da pasta de dados locais do aplicativo.",
   "Each device writes only to its own isolated folder under devices/<deviceId>/, merging changes and deletions automatically without overwriting other devices.": "Cada dispositivo grava apenas na sua própria pasta isolada em devices/<deviceId>/, mesclando alterações e exclusões automaticamente sem sobrescrever outros dispositivos.",
   "Disabling any item in \"What to Sync\" removes its synchronization files from this folder automatically.": "Desativar qualquer item em \"O que sincronizar\" remove automaticamente os arquivos de sincronização dele desta pasta.",
-  "On Android, storage access permission is required so the app can read and write synchronization files in the chosen folder.": "No Android, a permissão de acesso ao armazenamento é necessária para o aplicativo ler e gravar os arquivos de sincronização na pasta escolhida."
+  "On Android, storage access permission is required so the app can read and write synchronization files in the chosen folder.": "No Android, a permissão de acesso ao armazenamento é necessária para o aplicativo ler e gravar os arquivos de sincronização na pasta escolhida.",
+  "Change Sync Folder": "Alterar Pasta de Sincronização",
+  "Existing synchronization files were detected in the new folder. Choose how to handle your current sync files:": "Foram detectados arquivos de sincronização existentes na nova pasta. Escolha como tratar seus arquivos atuais:",
+  "Choose what to do with the existing synchronization files from the previous folder:": "Escolha o que fazer com os arquivos de sincronização existentes na pasta anterior:",
+  "Merge (keep existing files in destination and combine)": "Mesclar (manter os arquivos já existentes no destino e combinar)",
+  "Move (transfer sync files and remove from old folder)": "Mover (transferir os arquivos e remover da pasta antiga)",
+  "Copy (duplicate sync files and keep old folder)": "Copiar (duplicar os arquivos e manter a pasta antiga)",
+  "Switch folder only (do not move or copy)": "Apenas apontar para a nova pasta (não mover nem copiar)",
+  "Sync files moved to the new folder.": "Arquivos de sincronização movidos para a nova pasta.",
+  "Sync files copied to the new folder.": "Arquivos de sincronização copiados para a nova pasta.",
+  "Sync folders merged. Run \"Sync now\" to finish combining changes.": "Pastas de sincronização mescladas. Clique em \"Sincronizar agora\" para concluir a combinação das alterações.",
+  "Sync folder updated.": "Pasta de sincronização atualizada."
 }

@@ -7,6 +7,12 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { eventDispatcher } from '@/utils/event';
 import { requestStoragePermission } from '@/utils/permission';
 import type { LocalFolderSettings } from '@/types/settings';
+import {
+  hasSyncFilesInFolder,
+  migrateSyncFolderFiles,
+  normalizeFolderForCompare,
+  type SyncFolderMigrationMode,
+} from '@/services/sync/providers/local/syncFolderMigration';
 import { BoxedList, SettingsRow, Tips } from '../primitives';
 import FileSyncForm from './FileSyncForm';
 import { persistCloudProviderEnabled } from './cloudSync';
@@ -26,12 +32,29 @@ const LocalFolderForm: React.FC = () => {
   const isNative = isTauriAppPlatform();
   const isActive = !!stored?.enabled && !!stored?.folder?.trim();
   const [isPicking, setIsPicking] = useState(false);
+  const [isMigrating, setIsMigrating] = useState(false);
+  const [pendingChange, setPendingChange] = useState<{
+    oldFolder: string;
+    newFolder: string;
+    targetHasSyncFiles: boolean;
+  } | null>(null);
 
   const persistLocal = async (patch: Partial<LocalFolderSettings>) => {
     const latest = useSettingsStore.getState().settings;
     const next = { ...latest, localFolder: { ...latest.localFolder, ...patch } };
     setSettings(next);
     await saveSettings(envConfig, next);
+  };
+
+  const applyFolderSwitch = async (selected: string, toastMessage?: string) => {
+    await persistCloudProviderEnabled(envConfig, 'local', true, (s) => ({
+      ...s,
+      localFolder: { ...s.localFolder, folder: selected },
+    }));
+    eventDispatcher.dispatch('toast', {
+      type: 'info',
+      message: toastMessage ?? _('Sync folder selected'),
+    });
   };
 
   const handleChooseFolder = async () => {
@@ -48,16 +71,56 @@ const LocalFolderForm: React.FC = () => {
       const selected = (await appService.selectDirectory('write'))?.trim();
       if (!selected) return;
 
-      await persistCloudProviderEnabled(envConfig, 'local', true, (s) => ({
-        ...s,
-        localFolder: { ...s.localFolder, folder: selected },
-      }));
-      eventDispatcher.dispatch('toast', { type: 'info', message: _('Sync folder selected') });
+      const previousFolder = stored?.folder?.trim() || '';
+      if (
+        previousFolder &&
+        normalizeFolderForCompare(previousFolder) !== normalizeFolderForCompare(selected)
+      ) {
+        const [sourceHasFiles, targetHasSyncFiles] = await Promise.all([
+          hasSyncFilesInFolder(previousFolder),
+          hasSyncFilesInFolder(selected),
+        ]);
+        if (sourceHasFiles || targetHasSyncFiles) {
+          setPendingChange({
+            oldFolder: previousFolder,
+            newFolder: selected,
+            targetHasSyncFiles,
+          });
+          return;
+        }
+      }
+
+      await applyFolderSwitch(selected);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       eventDispatcher.dispatch('toast', { type: 'error', message: msg });
     } finally {
       setIsPicking(false);
+    }
+  };
+
+  const handleConfirmMigration = async (mode: SyncFolderMigrationMode | 'switch-only') => {
+    if (!pendingChange || isMigrating) return;
+    setIsMigrating(true);
+    try {
+      if (mode !== 'switch-only') {
+        await migrateSyncFolderFiles(pendingChange.oldFolder, pendingChange.newFolder, mode);
+      }
+      const msg =
+        mode === 'move'
+          ? _('Sync files moved to the new folder.')
+          : mode === 'copy'
+            ? _('Sync files copied to the new folder.')
+            : mode === 'merge'
+              ? _('Sync folders merged. Run "Sync now" to finish combining changes.')
+              : _('Sync folder updated.');
+      await applyFolderSwitch(pendingChange.newFolder, msg);
+      setPendingChange(null);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      eventDispatcher.dispatch('toast', { type: 'error', message: msg });
+    } finally {
+      setIsMigrating(false);
     }
   };
 
@@ -180,6 +243,84 @@ const LocalFolderForm: React.FC = () => {
           </li>
         )}
       </Tips>
+
+      {pendingChange && (
+        <div
+          className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4'
+          role='dialog'
+          aria-modal='true'
+        >
+          <div className='bg-base-100 border-base-300 w-full max-w-md space-y-4 rounded-2xl border p-5 shadow-2xl'>
+            <h3 className='text-base font-semibold'>{_('Change Sync Folder')}</h3>
+            <p className='text-base-content/80 text-sm'>
+              {pendingChange.targetHasSyncFiles
+                ? _(
+                    'Existing synchronization files were detected in the new folder. Choose how to handle your current sync files:',
+                  )
+                : _('Choose what to do with the existing synchronization files from the previous folder:')}
+            </p>
+            <div className='bg-base-200/70 space-y-1 rounded-lg p-2.5 font-mono text-xs'>
+              <div className='truncate'>
+                <span className='text-base-content/60'>{_('From')}: </span>
+                <span dir='ltr'>{pendingChange.oldFolder}</span>
+              </div>
+              <div className='truncate'>
+                <span className='text-base-content/60'>{_('To')}: </span>
+                <span dir='ltr'>{pendingChange.newFolder}</span>
+              </div>
+            </div>
+            <div className='flex flex-col gap-2'>
+              {pendingChange.targetHasSyncFiles && (
+                <button
+                  type='button'
+                  disabled={isMigrating}
+                  onClick={() => handleConfirmMigration('merge')}
+                  className='btn btn-primary btn-sm min-h-10 justify-start text-left'
+                >
+                  {_('Merge (keep existing files in destination and combine)')}
+                </button>
+              )}
+              <button
+                type='button'
+                disabled={isMigrating}
+                onClick={() => handleConfirmMigration('move')}
+                className={clsx(
+                  'btn btn-sm min-h-10 justify-start text-left',
+                  pendingChange.targetHasSyncFiles ? 'btn-ghost border-base-300 border' : 'btn-primary',
+                )}
+              >
+                {_('Move (transfer sync files and remove from old folder)')}
+              </button>
+              <button
+                type='button'
+                disabled={isMigrating}
+                onClick={() => handleConfirmMigration('copy')}
+                className='btn btn-ghost border-base-300 btn-sm min-h-10 justify-start border text-left'
+              >
+                {_('Copy (duplicate sync files and keep old folder)')}
+              </button>
+              <button
+                type='button'
+                disabled={isMigrating}
+                onClick={() => handleConfirmMigration('switch-only')}
+                className='btn btn-ghost btn-sm text-base-content/70 min-h-9 justify-start text-left font-normal'
+              >
+                {_('Switch folder only (do not move or copy)')}
+              </button>
+            </div>
+            <div className='flex justify-end pt-1'>
+              <button
+                type='button'
+                disabled={isMigrating}
+                onClick={() => setPendingChange(null)}
+                className='btn btn-ghost btn-sm'
+              >
+                {_('Cancel')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
