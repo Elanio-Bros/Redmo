@@ -372,7 +372,8 @@ export const AboutWindow = () => {
                 {FORK_BRANDING.appName} — Offline-first fork of{' '}
                 <Link href='https://github.com/readest/readest' className='text-blue-500 underline'>
                   Readest
-                </Link>
+                </Link>{' '}
+                (base v{FORK_BRANDING.upstreamVersion})
               </p>
               <p className='text-neutral-content text-xs'>
                 Original work © {new Date().getFullYear()} Bilingify LLC. Modified and distributed

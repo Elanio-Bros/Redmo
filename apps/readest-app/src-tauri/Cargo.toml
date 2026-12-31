@@ -1,10 +1,10 @@
 [package]
 name = "Readest"
-version = "0.2.2"
-description = "Your online library"
-authors = ["Bilingify LLC"]
-license = ""
-repository = ""
+version = "1.0.0"
+description = "Redmo — Offline-first eBook, PDF, Manga & Comic Reader"
+authors = ["Bilingify LLC", "Elanio-Bros"]
+license = "AGPL-3.0"
+repository = "https://github.com/Elanio-Bros/Redmo"
 edition = "2021"
 rust-version = "1.90"
 

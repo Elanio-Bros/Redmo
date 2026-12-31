@@ -9,6 +9,8 @@
 export const FORK_BRANDING = {
   /** Display name shown in UI. */
   appName: 'Redmo',
+  /** Upstream Readest version this release is based on. */
+  upstreamVersion: '0.12.36',
   /** Subdirectory name under OS app data for local library/fonts/dictionaries. */
   dataSubdir: 'Readest',
   /** OPDS HTTP User-Agent header. */

@@ -103,6 +103,7 @@ import { saveBookshelfDraft } from '@/services/bookshelves/persistence';
 import { discoverBookshelfFields } from '@/services/bookshelves/fields';
 import { evaluateBookshelves, matchBookshelves } from '@/services/bookshelves/evaluate';
 import { presentBookshelf } from '@/services/bookshelves/presentation';
+import { getShelfEntryHash } from '@/services/opds/types';
 import type { BookshelfDefinition } from '@/types/bookshelf';
 import BookshelfFilterEditor from './BookshelfFilterEditor';
 import BookshelfStream, { type ShelfSection } from './BookshelfStream';
