@@ -225,6 +225,16 @@ jobs:
       - name: Setup PDF.js vendor assets
         run: pnpm --filter @readest/readest-app setup-pdfjs
 
+      - name: Initialize Android project scaffolding
+        working-directory: apps/readest-app
+        shell: bash
+        env:
+          NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
+        run: |
+          rm -rf src-tauri/gen/android
+          pnpm tauri android init
+          git checkout -- src-tauri/gen/android
+
       - name: Decode Android keystore (optional)
         if: env.ANDROID_KEYSTORE_BASE64 != ''
         env:

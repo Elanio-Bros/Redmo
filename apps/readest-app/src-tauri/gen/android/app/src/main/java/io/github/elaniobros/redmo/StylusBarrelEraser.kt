@@ -1,4 +1,4 @@
-package com.bilingify.readest
+package io.github.elaniobros.redmo
 
 import android.view.MotionEvent
 

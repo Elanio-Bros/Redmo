@@ -1,4 +1,4 @@
-package com.bilingify.readest
+package io.github.elaniobros.redmo
 
 // Mirrors the unit-test table of readest/readest's eink_identity.rs — the
 // Kotlin port must agree with the Rust detection on every case (keep in
