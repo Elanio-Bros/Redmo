@@ -3894,5 +3894,6 @@
   "Repository (owner/repo or GitHub URL)": "Repositório (usuario/repo ou URL do GitHub)",
   "How automatic updates work": "Como funcionam as atualizações automáticas",
   "The app checks the latest public GitHub Release from this repository and downloads the installer automatically for your platform (Android APK, Windows EXE/MSI, or Linux AppImage/DEB).": "O aplicativo verifica a última Release pública no GitHub deste repositório e baixa o instalador automaticamente para o seu sistema (Android APK, Windows EXE/MSI ou Linux AppImage/DEB).",
-  "Leave this field empty to use the repository configured at build time or disable automatic update checks.": "Deixe em branco para usar o repositório configurado no build ou desativar a verificação automática."
+  "Leave this field empty to use the repository configured at build time or disable automatic update checks.": "Deixe em branco para usar o repositório configurado no build ou desativar a verificação automática.",
+  "About Redmo": "Sobre o Redmo"
 }

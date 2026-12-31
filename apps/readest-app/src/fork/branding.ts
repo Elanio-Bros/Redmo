@@ -7,23 +7,23 @@
  */
 
 export const FORK_BRANDING = {
-  /** Display name shown in UI (temporary placeholder until final brand is chosen). */
-  appName: 'Readest Fork',
+  /** Display name shown in UI. */
+  appName: 'Redmo',
   /** Subdirectory name under OS app data for local library/fonts/dictionaries. */
   dataSubdir: 'Readest',
   /** OPDS HTTP User-Agent header. */
-  opdsUserAgent: 'ReadestFork/1.0 (OPDS Browser)',
+  opdsUserAgent: 'Redmo/1.0 (OPDS Browser)',
   /**
    * Public GitHub repository (`owner/repo`) used for automatic update checks
    * and downloads via GitHub Releases (Android APK, Windows EXE/MSI, Linux AppImage/DEB).
    * Can also be injected at build time via `NEXT_PUBLIC_FORK_GITHUB_REPO` (set automatically
    * in `.github/workflows/fork-build.yml`). Leave empty to disable auto-updates.
    */
-  githubReleaseRepo: '',
-  /** Optional fork homepage / repository URL (empty while repo is private). */
-  homepageUrl: '',
-  /** Optional support email/link (empty while private). */
-  supportUrl: '',
+  githubReleaseRepo: 'elaniobros/redmo',
+  /** Fork repository URL. */
+  homepageUrl: 'https://github.com/elaniobros/redmo',
+  /** Optional support link. */
+  supportUrl: 'https://github.com/elaniobros/redmo/issues',
 } as const;
 
 export const normalizeGitHubRepoSlug = (raw?: string | null): string =>

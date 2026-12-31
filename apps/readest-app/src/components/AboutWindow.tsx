@@ -7,7 +7,7 @@ import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSettingsStore } from '@/store/settingsStore';
 import { saveSysSettings } from '@/helpers/settings';
-import { getForkGitHubReleaseRepo, normalizeGitHubRepoSlug } from '@/fork/branding';
+import { FORK_BRANDING, getForkGitHubReleaseRepo, normalizeGitHubRepoSlug } from '@/fork/branding';
 import { checkForAppUpdates, checkAppReleaseNotes } from '@/helpers/updater';
 import { CHECK_UPDATE_TIMEOUT_MS, UPDATE_ERROR_DISPLAY_MS } from '@/services/constants';
 import { isTauriAppPlatform } from '@/services/environment';
@@ -168,7 +168,9 @@ export const AboutWindow = () => {
   // report (#5285), so tapping the label copies it. The label itself stays
   // localized; the copied string is locale-neutral and names the app first.
   const handleCopyVersion = async () => {
-    const copied = await writeTextToClipboard(`Readest ${getAppVersion()} (${browserInfo})`);
+    const copied = await writeTextToClipboard(
+      `${FORK_BRANDING.appName} ${getAppVersion()} (${browserInfo})`,
+    );
     if (!copied) return;
     eventDispatcher.dispatch('toast', {
       type: 'info',
@@ -182,7 +184,7 @@ export const AboutWindow = () => {
     <Dialog
       id='about_window'
       isOpen={isOpen}
-      title={showRepoConfig ? _('GitHub Update Repository') : _('About Readest')}
+      title={showRepoConfig ? _('GitHub Update Repository') : _('About Redmo')}
       onClose={handleClose}
       onBack={showRepoConfig ? () => setShowRepoConfig(false) : handleClose}
       boxClassName='sm:w-[480px]! sm:max-w-(--breakpoint-sm)! sm:h-auto'
@@ -202,7 +204,7 @@ export const AboutWindow = () => {
           )}
           <div className='pointer-events-none absolute inset-0 flex h-11 items-center justify-center px-16'>
             <span className='line-clamp-1 text-center font-bold'>
-              {showRepoConfig ? _('GitHub Update Repository') : _('About Readest')}
+              {showRepoConfig ? _('GitHub Update Repository') : _('About Redmo')}
             </span>
           </div>
           <div className='relative flex items-center gap-1'>
@@ -312,7 +314,7 @@ export const AboutWindow = () => {
                 />
               </div>
               <div className='flex select-text flex-col items-center'>
-                <h2 className='mb-2 text-2xl font-bold'>Readest</h2>
+                <h2 className='mb-2 text-2xl font-bold'>{FORK_BRANDING.appName}</h2>
                 <button
                   type='button'
                   title={_('Copy')}
@@ -353,26 +355,31 @@ export const AboutWindow = () => {
               dir='ltr'
             >
               <p className='text-neutral-content text-sm'>
-                © {new Date().getFullYear()} Bilingify LLC. All rights reserved.
+                {FORK_BRANDING.appName} — Offline-first fork of{' '}
+                <Link href='https://github.com/readest/readest' className='text-blue-500 underline'>
+                  Readest
+                </Link>
               </p>
-
               <p className='text-neutral-content text-xs'>
-                This software is licensed under the{' '}
+                Original work © {new Date().getFullYear()} Bilingify LLC. Modified and distributed
+                under the{' '}
                 <Link
                   href='https://www.gnu.org/licenses/agpl-3.0.html'
                   className='text-blue-500 underline'
                 >
                   GNU Affero General Public License v3.0
                 </Link>
-                . You are free to use, modify, and distribute this software under the terms of the
-                AGPL v3 license. Please see the license for more details.
+                .
               </p>
               <p className='text-neutral-content text-xs'>
-                Source code is available at{' '}
+                Source code:{' '}
+                <Link href={FORK_BRANDING.homepageUrl} className='text-blue-500 underline'>
+                  {FORK_BRANDING.appName} on GitHub
+                </Link>{' '}
+                ·{' '}
                 <Link href='https://github.com/readest/readest' className='text-blue-500 underline'>
-                  GitHub
+                  Upstream Readest
                 </Link>
-                .
               </p>
 
               <LegalLinks />
