@@ -49,6 +49,11 @@ import { getDirFromUILanguage } from '@/utils/rtl';
 
 export const ACTIVE_BOOKSHELF_STORAGE_KEY = 'fork-active-bookshelf-id';
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'fork-bookshelf-sidebar-collapsed';
+export const SIDEBAR_WIDTH_STORAGE_KEY = 'fork-bookshelf-sidebar-width';
+
+const MIN_SHELF_SIDEBAR_PX = 180;
+const MAX_SHELF_SIDEBAR_PX = 480;
+const DEFAULT_SHELF_SIDEBAR_PX = 240;
 
 export type LibraryActiveTab = 'books' | 'notes';
 
@@ -111,8 +116,55 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
   const [creatingShelf, setCreatingShelf] = useState(false);
   const [newShelfName, setNewShelfName] = useState('');
   const [savingNewShelf, setSavingNewShelf] = useState(false);
+  const [sidebarWidthPx, setSidebarWidthPx] = useState<number>(() => {
+    if (typeof window === 'undefined') return DEFAULT_SHELF_SIDEBAR_PX;
+    const raw = Number(window.localStorage?.getItem(SIDEBAR_WIDTH_STORAGE_KEY));
+    return Number.isFinite(raw) && raw >= MIN_SHELF_SIDEBAR_PX && raw <= MAX_SHELF_SIDEBAR_PX
+      ? raw
+      : DEFAULT_SHELF_SIDEBAR_PX;
+  });
+  const [isResizing, setIsResizing] = useState(false);
   const newShelfInputRef = useRef<HTMLInputElement>(null);
   const prevMobileOpenRef = useRef(mobileOpen);
+
+  const startResize = (
+    event: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>,
+  ) => {
+    event.preventDefault();
+    const startX = 'touches' in event ? event.touches[0]!.clientX : event.clientX;
+    const startWidth = sidebarWidthPx;
+    const maxPx = Math.min(MAX_SHELF_SIDEBAR_PX, Math.round(window.innerWidth * 0.85));
+    let latestWidth = startWidth;
+    setIsResizing(true);
+
+    const onMove = (moveEvent: MouseEvent | TouchEvent) => {
+      const clientX =
+        'touches' in moveEvent ? moveEvent.touches[0]!.clientX : moveEvent.clientX;
+      const delta = isRtl ? startX - clientX : clientX - startX;
+      latestWidth = Math.max(MIN_SHELF_SIDEBAR_PX, Math.min(maxPx, Math.round(startWidth + delta)));
+      setSidebarWidthPx(latestWidth);
+    };
+
+    const onEnd = () => {
+      setIsResizing(false);
+      try {
+        window.localStorage?.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(latestWidth));
+      } catch {
+        // Ignore storage errors
+      }
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onEnd);
+      window.removeEventListener('touchmove', onMove);
+      window.removeEventListener('touchend', onEnd);
+      window.removeEventListener('touchcancel', onEnd);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onEnd);
+    window.addEventListener('touchmove', onMove, { passive: true });
+    window.addEventListener('touchend', onEnd);
+    window.addEventListener('touchcancel', onEnd);
+  };
 
   useEffect(() => {
     if (creatingShelf) {
@@ -479,17 +531,37 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
       <aside
         aria-label={_('Bookshelves')}
         className={clsx(
-          'bg-base-100/70 eink:bg-base-100 border-base-300/70 eink-bordered hidden shrink-0 border-e md:flex md:flex-col',
-          'not-eink:transition-[width] duration-200',
-          collapsed ? 'w-14' : 'w-60',
+          'bg-base-100/70 eink:bg-base-100 border-base-300/70 eink-bordered relative hidden shrink-0 border-e md:flex md:flex-col',
+          !isResizing && 'not-eink:transition-[width] duration-200',
+          collapsed && 'w-14',
         )}
         style={{
+          width: collapsed ? undefined : `${sidebarWidthPx}px`,
           paddingTop: topPadding,
           paddingBottom: bottomPadding,
           paddingInlineStart: startInset ? `${startInset}px` : undefined,
         }}
       >
         {renderSidebarContent(collapsed, false)}
+        {!collapsed && (
+          <div
+            role='slider'
+            tabIndex={0}
+            aria-label={_('Resize Sidebar')}
+            aria-orientation='horizontal'
+            aria-valuemin={MIN_SHELF_SIDEBAR_PX}
+            aria-valuemax={MAX_SHELF_SIDEBAR_PX}
+            aria-valuenow={sidebarWidthPx}
+            onMouseDown={startResize}
+            onTouchStart={startResize}
+            className={clsx(
+              'group absolute top-0 z-20 flex h-full w-3 cursor-col-resize touch-none items-center justify-center bg-transparent',
+              isRtl ? '-left-1.5' : '-right-1.5',
+            )}
+          >
+            <div className='bg-base-content/20 group-hover:bg-primary/60 group-active:bg-primary h-10 w-1 rounded-full transition-colors' />
+          </div>
+        )}
       </aside>
 
       {/* Mobile slide-over drawer (< md) */}
@@ -507,15 +579,33 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
           />
           <aside
             className={clsx(
-              'bg-base-100 border-base-300/80 eink-bordered relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-e shadow-xl',
+              'bg-base-100 border-base-300/80 eink-bordered relative z-10 flex h-full max-w-[85vw] flex-col border-e shadow-xl',
             )}
             style={{
+              width: `${Math.max(220, sidebarWidthPx)}px`,
               paddingTop: topPadding,
               paddingBottom: bottomPadding,
               paddingInlineStart: startInset ? `${startInset}px` : undefined,
             }}
           >
             {renderSidebarContent(false, true)}
+            <div
+              role='slider'
+              tabIndex={0}
+              aria-label={_('Resize Sidebar')}
+              aria-orientation='horizontal'
+              aria-valuemin={MIN_SHELF_SIDEBAR_PX}
+              aria-valuemax={MAX_SHELF_SIDEBAR_PX}
+              aria-valuenow={sidebarWidthPx}
+              onMouseDown={startResize}
+              onTouchStart={startResize}
+              className={clsx(
+                'group absolute top-0 z-20 flex h-full w-3 cursor-col-resize touch-none items-center justify-center bg-transparent',
+                isRtl ? '-left-1.5' : '-right-1.5',
+              )}
+            >
+              <div className='bg-base-content/25 group-active:bg-primary h-10 w-1 rounded-full transition-colors' />
+            </div>
           </aside>
         </div>
       )}
