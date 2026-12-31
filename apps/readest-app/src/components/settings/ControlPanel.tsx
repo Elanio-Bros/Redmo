@@ -66,6 +66,9 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   );
   const [isDisableClick, setIsDisableClick] = useState(viewSettings.disableClick);
   const [isDisableSwipe, setIsDisableSwipe] = useState(viewSettings.disableSwipe);
+  const [isDisableLongPressSelect, setIsDisableLongPressSelect] = useState(
+    viewSettings.disableLongPressSelect ?? false,
+  );
   const [disablePullDownToBookmark, setDisablePullDownToBookmark] = useState(
     viewSettings.disablePullDownToBookmark ?? false,
   );
@@ -232,6 +235,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
       stablePageNumbers: setStablePageNumbers,
       disableClick: setIsDisableClick,
       disableSwipe: setIsDisableSwipe,
+      disableLongPressSelect: setIsDisableLongPressSelect,
       disablePullDownToBookmark: setDisablePullDownToBookmark,
       swapClickArea: setSwapClickArea,
       animated: setAnimated,
@@ -301,6 +305,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   }, [noContinuousScroll]);
 
   useEffect(() => {
+    if (hideScrollbar === (viewSettings.hideScrollbar || false)) return;
     saveViewSettings(envConfig, bookKey, 'hideScrollbar', hideScrollbar, false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hideScrollbar]);
@@ -312,6 +317,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   }, [scrollingOverlap]);
 
   useEffect(() => {
+    if (showPaginationButtons === viewSettings.showPaginationButtons) return;
     saveViewSettings(
       envConfig,
       bookKey,
@@ -330,6 +336,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   }, [stablePageNumbers]);
 
   useEffect(() => {
+    if (isDisableClick === viewSettings.disableClick) return;
     saveViewSettings(envConfig, bookKey, 'disableClick', isDisableClick, false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDisableClick]);
@@ -346,12 +353,27 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   };
 
   useEffect(() => {
+    if (isDisableSwipe === viewSettings.disableSwipe) return;
     saveViewSettings(envConfig, bookKey, 'disableSwipe', isDisableSwipe, false, false);
     applyTurnAttributes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDisableSwipe]);
 
   useEffect(() => {
+    if (isDisableLongPressSelect === (viewSettings.disableLongPressSelect ?? false)) return;
+    saveViewSettings(
+      envConfig,
+      bookKey,
+      'disableLongPressSelect',
+      isDisableLongPressSelect,
+      false,
+      false,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDisableLongPressSelect]);
+
+  useEffect(() => {
+    if (disablePullDownToBookmark === (viewSettings.disablePullDownToBookmark ?? false)) return;
     saveViewSettings(
       envConfig,
       bookKey,
@@ -364,21 +386,25 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   }, [disablePullDownToBookmark]);
 
   useEffect(() => {
+    if (isDisableDoubleClick === viewSettings.disableDoubleClick) return;
     saveViewSettings(envConfig, bookKey, 'disableDoubleClick', isDisableDoubleClick, false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDisableDoubleClick]);
 
   useEffect(() => {
+    if (fullscreenClickArea === viewSettings.fullscreenClickArea) return;
     saveViewSettings(envConfig, bookKey, 'fullscreenClickArea', fullscreenClickArea, false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullscreenClickArea]);
 
   useEffect(() => {
+    if (swapClickArea === viewSettings.swapClickArea) return;
     saveViewSettings(envConfig, bookKey, 'swapClickArea', swapClickArea, false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [swapClickArea]);
 
   useEffect(() => {
+    if (animated === viewSettings.animated) return;
     saveViewSettings(envConfig, bookKey, 'animated', animated, false, false);
     // Mesh-curl eligibility depends on `animated`.
     applyTurnAttributes();
@@ -395,6 +421,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   }, [animated, viewSettings.isEink]);
 
   useEffect(() => {
+    if (pageTurnStyle === (viewSettings.pageTurnStyle || 'push')) return;
     saveViewSettings(envConfig, bookKey, 'pageTurnStyle', pageTurnStyle, false, false);
     applyTurnAttributes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -419,6 +446,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   }, [swipeBrightnessGesture]);
 
   useEffect(() => {
+    if (screenOrientation === viewSettings.screenOrientation) return;
     saveViewSettings(envConfig, bookKey, 'screenOrientation', screenOrientation, false, false);
     if (appService?.isMobileApp) {
       lockScreenOrientation({ orientation: screenOrientation });
@@ -472,6 +500,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   }, [allowScript]);
 
   useEffect(() => {
+    if (enableAnnotationQuickActions === viewSettings.enableAnnotationQuickActions) return;
     saveViewSettings(
       envConfig,
       bookKey,
@@ -484,6 +513,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   }, [enableAnnotationQuickActions]);
 
   useEffect(() => {
+    if (keepSelectionAfterLookup === viewSettings.keepSelectionAfterLookup) return;
     saveViewSettings(
       envConfig,
       bookKey,
@@ -496,11 +526,13 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   }, [keepSelectionAfterLookup]);
 
   useEffect(() => {
+    if (copyToNotebook === viewSettings.copyToNotebook) return;
     saveViewSettings(envConfig, bookKey, 'copyToNotebook', copyToNotebook, false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [copyToNotebook]);
 
   useEffect(() => {
+    if (copyWithCitation === viewSettings.copyWithCitation) return;
     saveViewSettings(envConfig, bookKey, 'copyWithCitation', copyWithCitation, false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [copyWithCitation]);
@@ -706,6 +738,14 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
           onChange={() => setIsDisableSwipe(!isDisableSwipe)}
           data-setting-id='settings.control.swipeToPaginate'
         />
+        {appService?.isMobileApp && (
+          <SettingsSwitchRow
+            label={_('Long Press to Select Text')}
+            checked={!isDisableLongPressSelect}
+            onChange={() => setIsDisableLongPressSelect(!isDisableLongPressSelect)}
+            data-setting-id='settings.control.longPressToSelect'
+          />
+        )}
         <SettingsSwitchRow
           label={appService?.isMobileApp ? _('Double Tap') : _('Double Click')}
           checked={!isDisableDoubleClick}

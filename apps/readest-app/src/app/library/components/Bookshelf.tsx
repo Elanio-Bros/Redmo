@@ -94,6 +94,7 @@ import { md5Fingerprint } from '@/utils/md5';
 import { isTauriAppPlatform } from '@/services/environment';
 import { isLocalSendEnabled } from '@/services/localsend/devicePrefs';
 import { splitLibraryOpenIds } from '@/utils/audiobook';
+import { getShelfEntryHash } from '@/services/opds/types';
 
 import { useSpatialNavigation } from '../hooks/useSpatialNavigation';
 import DeleteConfirmAlert from '@/components/DeleteConfirmAlert';
@@ -1430,7 +1431,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     (item: Book | BooksGroup, mode: LibraryViewModeType, shelf: BookshelfDefinition) => {
       const list = shelf.opds;
       if (list && 'hash' in item) {
-        const entry = opdsLists[shelf.id]?.entries.find((e) => `opds:${e.id}` === item.hash);
+        const entry = opdsLists[shelf.id]?.entries.find((e) => getShelfEntryHash(e) === item.hash);
         return (
           entry && (
             <OPDSShelfItem

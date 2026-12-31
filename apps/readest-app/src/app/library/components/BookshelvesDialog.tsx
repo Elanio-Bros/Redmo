@@ -685,7 +685,7 @@ export function BookshelvesEditor({
   const renderPreview = useCallback<React.ComponentProps<typeof BookshelfStream>['renderItem']>(
     (item, mode, shelf) => {
       const book = shelf.opds && 'hash' in item && item;
-      const entry = book && opdsList?.entries.find((e) => `opds:${e.id}` === book.hash);
+      const entry = book && opdsList?.entries.find((e) => getShelfEntryHash(e) === book.hash);
       return (
         <div inert className='pointer-events-none h-full select-none'>
           {entry ? (
@@ -1030,11 +1030,11 @@ export function BookshelvesEditor({
           <div className='space-y-4 pb-2 pe-4'>
             {selected.opds && (
               <BoxedList>
-                <SettingsRow label={_('Catalog')} asLabel={false}>
-                  <span dir='auto' className='text-base-content/70 min-w-0 truncate text-end'>
-                    {selected.opds.catalogName}
-                  </span>
-                </SettingsRow>
+                <SettingsRow
+                  label={_('Catalog')}
+                  className='py-4'
+                  description={<bdi>{selected.opds.catalogName}</bdi>}
+                />
                 <NavigationRow
                   title={_('List')}
                   status={selected.opds.title}
