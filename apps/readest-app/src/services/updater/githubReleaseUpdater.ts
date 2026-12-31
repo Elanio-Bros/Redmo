@@ -171,6 +171,7 @@ export const checkGitHubReleaseUpdate = async (params: {
   isAppImage?: boolean;
   isPortable?: boolean;
   repo?: string;
+  throwOnNotFound?: boolean;
   fetchFn?: FetchLike;
 }): Promise<ResolvedGitHubReleaseUpdate | null> => {
   const repo = (params.repo ?? getForkGitHubReleaseRepo()).trim();
@@ -185,7 +186,12 @@ export const checkGitHubReleaseUpdate = async (params: {
     },
   });
 
-  if (res.status === 404) return null;
+  if (res.status === 404) {
+    if (params.throwOnNotFound) {
+      throw new Error('GITHUB_RELEASE_NOT_FOUND');
+    }
+    return null;
+  }
   if (!res.ok) {
     throw new Error(`GitHub release check failed (${res.status})`);
   }

@@ -172,6 +172,7 @@ export const checkForAppUpdates = async (
         isAppImage: Boolean((window as { __READEST_IS_APPIMAGE?: boolean }).__READEST_IS_APPIMAGE),
         isPortable: Boolean(process.env['NEXT_PUBLIC_PORTABLE_APP']),
         repo: githubRepo,
+        throwOnNotFound: !isAutoCheck,
         fetchFn: isTauriAppPlatform() ? fetch : window.fetch.bind(window),
       });
       if (resolved) {
@@ -186,6 +187,9 @@ export const checkForAppUpdates = async (
     }
   }
   if (FORK_FLAGS.disableOfficialUpdater || !READEST_UPDATER_FILE) {
+    if (!isAutoCheck) {
+      throw new Error('NO_UPDATE_REPO_CONFIGURED');
+    }
     return false;
   }
   const lastCheck = localStorage.getItem(LAST_CHECK_KEY);

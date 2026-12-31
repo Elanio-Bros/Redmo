@@ -39,6 +39,7 @@ export const AboutWindow = () => {
   const { envConfig, appService } = useEnv();
   const { settings } = useSettingsStore();
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
+  const [updateErrorMessage, setUpdateErrorMessage] = useState<string | null>(null);
   const [githubRepoInput, setGithubRepoInput] = useState(() =>
     getForkGitHubReleaseRepo(settings.githubUpdateRepo),
   );
@@ -93,6 +94,7 @@ export const AboutWindow = () => {
   const handleCheckUpdate = async () => {
     const checkId = ++checkIdRef.current;
     setUpdateStatus('checking');
+    setUpdateErrorMessage(null);
     // The manifest requests have no read timeout, so bound the wait here.
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -113,6 +115,14 @@ export const AboutWindow = () => {
       }
     } catch (error) {
       if (checkId !== checkIdRef.current) return;
+      const code = error instanceof Error ? error.message : '';
+      if (code === 'NO_UPDATE_REPO_CONFIGURED') {
+        setUpdateErrorMessage(_('No update repository configured. Set it in ⋮ above.'));
+      } else if (code === 'GITHUB_RELEASE_NOT_FOUND') {
+        setUpdateErrorMessage(_('Repository not found or has no published releases.'));
+      } else {
+        setUpdateErrorMessage(_('Error checking for updates'));
+      }
       console.info('Error checking for updates:', error);
       setUpdateStatus('error');
     } finally {
@@ -150,6 +160,8 @@ export const AboutWindow = () => {
     const normalized = normalizeGitHubRepoSlug(githubRepoInput);
     setGithubRepoInput(normalized);
     await saveSysSettings(envConfig, 'githubUpdateRepo', normalized);
+    setUpdateStatus(null);
+    setUpdateErrorMessage(null);
     setRepoSavedFeedback(true);
     setTimeout(() => setRepoSavedFeedback(false), 2000);
   };
@@ -342,7 +354,9 @@ export const AboutWindow = () => {
                   <p className='text-neutral-content mt-2 text-xs'>{_('Checking for updates...')}</p>
                 )}
                 {updateStatus === 'error' && (
-                  <p className='text-error mt-2 text-xs'>{_('Error checking for updates')}</p>
+                  <p className='text-error mt-2 text-center text-xs'>
+                    {updateErrorMessage || _('Error checking for updates')}
+                  </p>
                 )}
               </div>
               <StoreRatingLink />

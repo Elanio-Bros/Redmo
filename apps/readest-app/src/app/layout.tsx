@@ -7,30 +7,26 @@ import Providers from '@/components/Providers';
 
 import '../styles/globals.css';
 
-const url = 'https://web.readest.com/';
-// What search results show for web.readest.com, so it names what people search
-// for. The installed apps set their own window titles, and the reader replaces
-// this with the book's title.
-const title = 'Readest Web — Free Online EPUB Reader';
+const url = 'https://github.com/elaniobros/redmo';
+const title = 'Redmo — Offline-first eBook & Comic Reader';
 const description =
-  'Read EPUB, PDF and other ebooks in your browser with Readest: free, no install, ' +
-  'with highlights, notes and read aloud. Syncs with the Readest apps.';
-const previewImage = 'https://cdn.readest.com/images/open_graph_preview_read_now.png';
+  'Redmo: offline-first eBook, PDF, Manga and Comic reader with highlights, notes and local/remote sync.';
+const previewImage = '/icon.png';
 
 export const metadata: Metadata = {
   metadataBase: new URL(url),
   title: {
     default: title,
-    template: '%s | Readest',
+    template: '%s | Redmo',
   },
   description,
   generator: 'Next.js',
   manifest: '/manifest.json',
-  keywords: ['epub', 'pdf', 'ebook', 'reader', 'readest', 'pwa'],
+  keywords: ['epub', 'pdf', 'cbz', 'cbr', 'ebook', 'comic', 'reader', 'redmo'],
   authors: [
     {
-      name: 'readest',
-      url: 'https://github.com/readest/readest',
+      name: 'Redmo',
+      url: 'https://github.com/elaniobros/redmo',
     },
   ],
   icons: {
@@ -39,7 +35,7 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    title: 'Readest',
+    title: 'Redmo',
     statusBarStyle: 'default',
   },
   openGraph: {

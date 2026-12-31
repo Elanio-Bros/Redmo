@@ -19,7 +19,7 @@ export const FORK_BRANDING = {
    * Can also be injected at build time via `NEXT_PUBLIC_FORK_GITHUB_REPO` (set automatically
    * in `.github/workflows/fork-build.yml`). Leave empty to disable auto-updates.
    */
-  githubReleaseRepo: 'elaniobros/redmo',
+  githubReleaseRepo: '',
   /** Fork repository URL. */
   homepageUrl: 'https://github.com/elaniobros/redmo',
   /** Optional support link. */
@@ -39,8 +39,9 @@ export const normalizeGitHubRepoSlug = (raw?: string | null): string =>
  * `NEXT_PUBLIC_FORK_GITHUB_REPO` (set by CI) > `FORK_BRANDING.githubReleaseRepo`.
  */
 export const getForkGitHubReleaseRepo = (userConfiguredRepo?: string | null): string => {
-  const fromUser = normalizeGitHubRepoSlug(userConfiguredRepo);
-  if (fromUser) return fromUser;
+  if (typeof userConfiguredRepo === 'string') {
+    return normalizeGitHubRepoSlug(userConfiguredRepo);
+  }
   const fromEnv = normalizeGitHubRepoSlug(process.env['NEXT_PUBLIC_FORK_GITHUB_REPO']);
   if (fromEnv) return fromEnv;
   return normalizeGitHubRepoSlug(FORK_BRANDING.githubReleaseRepo);
