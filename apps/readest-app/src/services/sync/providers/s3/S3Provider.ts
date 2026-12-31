@@ -325,6 +325,7 @@ class S3ProviderImpl {
   async deleteDir(path: string): Promise<void> {
     const key = keyFor(path);
     const prefix = key ? `${key}/` : '';
+    let deletedAny = false;
     let token: string | undefined;
     do {
       // Prefix scan at the bucket root — same trailing-slash rule as
@@ -338,12 +339,17 @@ class S3ProviderImpl {
       for (const c of Array.from(doc.getElementsByTagName('Contents'))) {
         const objectKey = textOf(c, 'Key');
         if (!objectKey) continue;
+        deletedAny = true;
         const del = await this.request(HTTP_DELETE, this.urlFor(objectKey));
         // Tolerate a 404: deleted concurrently, which satisfies the intent.
         if (del.status !== HTTP_NOT_FOUND) await this.ensureOk(del, 'delete', objectKey);
       }
       token = textOf(doc, 'NextContinuationToken');
     } while (token);
+    if (!deletedAny && key) {
+      const del = await this.request(HTTP_DELETE, this.urlFor(key));
+      if (del.status !== HTTP_NOT_FOUND) await this.ensureOk(del, 'delete', key);
+    }
   }
 
   // --- streaming (Tauri only) ----------------------------------------------

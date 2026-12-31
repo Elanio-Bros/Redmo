@@ -120,12 +120,13 @@ class MemoryFileSyncProvider implements FileSyncProvider {
   }
 
   async deleteDir(path: string): Promise<void> {
-    const prefix = `${this.norm(path)}/`;
+    const norm = this.norm(path);
+    const prefix = `${norm}/`;
     for (const k of Array.from(this.textFiles.keys())) {
-      if (k.startsWith(prefix)) this.textFiles.delete(k);
+      if (k === norm || k.startsWith(prefix)) this.textFiles.delete(k);
     }
     for (const k of Array.from(this.binaryFiles.keys())) {
-      if (k.startsWith(prefix)) this.binaryFiles.delete(k);
+      if (k === norm || k.startsWith(prefix)) this.binaryFiles.delete(k);
     }
   }
 
@@ -708,5 +709,69 @@ describe('DeviceScopedSyncEngine', () => {
     });
     expect(provider.readLog).toContain(buildDeviceBookPath('/sync', 'device-a', 'inc-1'));
     expect(provider.readLog).toContain(buildDeviceBookPath('/sync', 'device-a', 'inc-2'));
+  });
+
+  it('prunes disabled category files and unreferenced blobs from the sync folder', async () => {
+    const provider = new MemoryFileSyncProvider('/sync');
+    const book1 = makeBook({ hash: 'prune-1', title: 'Prune Book', updatedAt: 2000 });
+    const devA = createFakeDevice({
+      books: [book1],
+      configs: new Map([
+        [
+          'prune-1',
+          {
+            location: 'cfi-10',
+            progress: [10, 100],
+            updatedAt: 2000,
+            booknotes: [makeNote({ id: 'n1', text: 'Note', updatedAt: 2000 })],
+          },
+        ],
+      ]),
+      bookshelves: {
+        rows: {
+          [SHELF_A_ID]: makeShelfRow(SHELF_A_ID, 'Shelf', 2000, 'device-a'),
+        },
+      },
+      vocabulary: [makeVocab('en:prune', 'Prune', 2000)],
+      bookFiles: new Map([['prune-1', new TextEncoder().encode('epub-bytes').buffer]]),
+    });
+
+    const engineA = new DeviceScopedSyncEngine(provider, devA.adapter);
+
+    // First sync with everything enabled
+    await engineA.sync(devA.state.books, {
+      deviceId: 'device-a',
+      backendId: 'local',
+      categories: {
+        ...DEFAULT_DEVICE_SYNC_CATEGORIES,
+        syncBooks: true,
+        syncBookshelves: true,
+        syncVocabulary: true,
+        syncProgress: true,
+        syncNotes: true,
+      },
+    });
+    expect(await provider.head('/sync/Readest/devices/device-a/bookshelves.json')).not.toBeNull();
+    expect(await provider.head('/sync/Readest/devices/device-a/vocabulary.json')).not.toBeNull();
+    expect(await provider.head('/sync/Readest/devices/device-a/books/prune-1.json')).not.toBeNull();
+    expect((await provider.list('/sync/Readest/blobs/books')).length).toBeGreaterThan(0);
+
+    // Disable books, bookshelves, vocabulary, progress, and notes -> sync should prune them
+    await engineA.sync(devA.state.books, {
+      deviceId: 'device-a',
+      backendId: 'local',
+      categories: {
+        ...DEFAULT_DEVICE_SYNC_CATEGORIES,
+        syncBooks: false,
+        syncBookshelves: false,
+        syncVocabulary: false,
+        syncProgress: false,
+        syncNotes: false,
+      },
+    });
+    expect(await provider.head('/sync/Readest/devices/device-a/bookshelves.json')).toBeNull();
+    expect(await provider.head('/sync/Readest/devices/device-a/vocabulary.json')).toBeNull();
+    expect(await provider.head('/sync/Readest/devices/device-a/books/prune-1.json')).toBeNull();
+    await expect(provider.list('/sync/Readest/blobs/books')).rejects.toThrow();
   });
 });

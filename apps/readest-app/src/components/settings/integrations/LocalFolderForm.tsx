@@ -12,11 +12,10 @@ import FileSyncForm from './FileSyncForm';
 import { persistCloudProviderEnabled } from './cloudSync';
 
 /**
- * Local Folder Sync settings form.
+ * Sync Folder settings form.
  *
- * Lets the user choose a dedicated local folder (e.g. a Syncthing folder,
- * Nextcloud Desktop folder, or external drive) separate from Readest's
- * internal app data directory. Desktop and Mobile (Tauri) only.
+ * Lets the user choose a dedicated folder exclusively for system sync files,
+ * separate from Readest's internal local data directory. Desktop and Mobile (Tauri) only.
  */
 const LocalFolderForm: React.FC = () => {
   const _ = useTranslation();
@@ -160,18 +159,23 @@ const LocalFolderForm: React.FC = () => {
       <Tips>
         <li>
           {_(
-            'Choose a dedicated empty folder (or a Syncthing / Nextcloud synced folder). Readest stores device-scoped files inside its Readest subfolder without mixing with app data.',
+            'This folder is used exclusively to store system synchronization files (inside a Readest subfolder), separate from the app local data folder.',
           )}
         </li>
         <li>
           {_(
-            'Each device only writes to its own namespace under devices/<deviceId>/, preventing sync conflicts when using Syncthing or external drives.',
+            'Each device writes only to its own isolated folder under devices/<deviceId>/, merging changes and deletions automatically without overwriting other devices.',
+          )}
+        </li>
+        <li>
+          {_(
+            'Disabling any item in "What to Sync" removes its synchronization files from this folder automatically.',
           )}
         </li>
         {appService?.isAndroidApp && (
           <li>
             {_(
-              'On Android, grant All Files Access so Readest can read and write directly inside your Syncthing or shared storage folder.',
+              'On Android, storage access permission is required so the app can read and write synchronization files in the chosen folder.',
             )}
           </li>
         )}

@@ -12,6 +12,7 @@ import { eventDispatcher } from '@/utils/event';
 import { formatSyncFailure } from '@/services/sync/file/syncResult';
 import {
   createAppDeviceSyncAdapter,
+  pruneDisabledSyncCategories,
   resolveSyncCategories,
   runDeviceScopedSync,
 } from '@/services/sync/file/deviceScopedSync';
@@ -92,8 +93,21 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
 
   const categories = resolveSyncCategories(stored);
 
-  const toggleCategory = (field: keyof FileSyncCategorySettings) => () =>
-    persist({ [field]: !categories[field] });
+  const toggleCategory = (field: keyof FileSyncCategorySettings) => async () => {
+    const nextValue = !categories[field];
+    await persist({ [field]: nextValue });
+    if (!nextValue && stored.enabled && stored.deviceId && !useFileSyncStore.getState().byKind[kind]?.isSyncing) {
+      const nextCategories = { ...categories, [field]: false };
+      void createFileSyncProvider(kind, useSettingsStore.getState().settings)
+        .then((provider) => {
+          if (!provider) return;
+          return pruneDisabledSyncCategories(provider, stored.deviceId!, nextCategories);
+        })
+        .catch(() => {
+          // Best-effort cleanup; full prune also runs on next sync.
+        });
+    }
+  };
 
   const handleToggleFullSync = () => persist({ fullSync: !(stored.fullSync ?? false) });
   const handleStrategyChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {

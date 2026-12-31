@@ -3719,5 +3719,9 @@
   "Prev Page": "Página ant.",
   "Menu": "Menu",
   "Scrolled": "Rolagem contínua",
-  "Crop PDF": "Recortar PDF"
+  "Crop PDF": "Recortar PDF",
+  "This folder is used exclusively to store system synchronization files (inside a Readest subfolder), separate from the app local data folder.": "Esta pasta é usada exclusivamente para armazenar os arquivos de sincronização do sistema (dentro da subpasta Readest), separada da pasta de dados locais do aplicativo.",
+  "Each device writes only to its own isolated folder under devices/<deviceId>/, merging changes and deletions automatically without overwriting other devices.": "Cada dispositivo grava apenas na sua própria pasta isolada em devices/<deviceId>/, mesclando alterações e exclusões automaticamente sem sobrescrever outros dispositivos.",
+  "Disabling any item in \"What to Sync\" removes its synchronization files from this folder automatically.": "Desativar qualquer item em \"O que sincronizar\" remove automaticamente os arquivos de sincronização dele desta pasta.",
+  "On Android, storage access permission is required so the app can read and write synchronization files in the chosen folder.": "No Android, a permissão de acesso ao armazenamento é necessária para o aplicativo ler e gravar os arquivos de sincronização na pasta escolhida."
 }

@@ -205,25 +205,41 @@ export const buildDeviceDictionariesPath = (rootPath: string, deviceId: string):
 
 // ── Immutable content-addressed blobs ────────────────────────────────────────
 
+/** Absolute path of the immutable book blobs root (`blobs/books`). */
+export const buildBlobBooksRootPath = (rootPath: string): string =>
+  join(buildBasePath(rootPath), SYNC_BLOBS_DIR, SYNC_BOOKS_DIR);
+
 /** Absolute path of the immutable book blob directory (`blobs/books/<hash>`). */
 export const buildBlobBookDirPath = (rootPath: string, bookHash: string): string =>
-  join(buildBasePath(rootPath), SYNC_BLOBS_DIR, SYNC_BOOKS_DIR, bookHash);
+  join(buildBlobBooksRootPath(rootPath), bookHash);
 
 /** Absolute path of the immutable book binary (`blobs/books/<hash>/<filename>`). */
 export const buildBlobBookFilePath = (rootPath: string, book: Book): string =>
   join(buildBlobBookDirPath(rootPath, book.hash), buildBookFileName(book));
 
+/** Absolute path of the immutable book covers root (`blobs/covers`). */
+export const buildBlobCoversRootPath = (rootPath: string): string =>
+  join(buildBasePath(rootPath), SYNC_BLOBS_DIR, SYNC_COVERS_DIR);
+
 /** Absolute path of the immutable book cover (`blobs/covers/<hash>.png`). */
 export const buildBlobCoverPath = (rootPath: string, bookHash: string): string =>
-  join(buildBasePath(rootPath), SYNC_BLOBS_DIR, SYNC_COVERS_DIR, `${bookHash}.png`);
+  join(buildBlobCoversRootPath(rootPath), `${bookHash}.png`);
+
+/** Absolute path of the immutable font blobs root (`blobs/fonts`). */
+export const buildBlobFontsRootPath = (rootPath: string): string =>
+  join(buildBasePath(rootPath), SYNC_BLOBS_DIR, SYNC_FONTS_DIR);
 
 /** Absolute path of an immutable font blob dir (`blobs/fonts/<contentId>`). */
 export const buildBlobFontDirPath = (rootPath: string, contentId: string): string =>
-  join(buildBasePath(rootPath), SYNC_BLOBS_DIR, SYNC_FONTS_DIR, contentId);
+  join(buildBlobFontsRootPath(rootPath), contentId);
+
+/** Absolute path of the immutable dictionary blobs root (`blobs/dictionaries`). */
+export const buildBlobDictionariesRootPath = (rootPath: string): string =>
+  join(buildBasePath(rootPath), SYNC_BLOBS_DIR, SYNC_DICTIONARIES_DIR);
 
 /** Absolute path of an immutable dictionary blob dir (`blobs/dictionaries/<contentId>`). */
 export const buildBlobDictionaryDirPath = (rootPath: string, contentId: string): string =>
-  join(buildBasePath(rootPath), SYNC_BLOBS_DIR, SYNC_DICTIONARIES_DIR, contentId);
+  join(buildBlobDictionariesRootPath(rootPath), contentId);
 
 /**
  * Walk the parents of an absolute path, top-down, so callers can

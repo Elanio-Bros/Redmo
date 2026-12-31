@@ -29,12 +29,17 @@ import {
   ancestorsOf,
   buildBlobBookDirPath,
   buildBlobBookFilePath,
+  buildBlobBooksRootPath,
   buildBlobCoverPath,
+  buildBlobCoversRootPath,
+  buildBlobDictionariesRootPath,
   buildBlobDictionaryDirPath,
   buildBlobFontDirPath,
+  buildBlobFontsRootPath,
   buildBookConfigPath,
   buildBookCoverPath,
   buildDeviceBookPath,
+  buildDeviceBooksDirPath,
   buildDeviceBookshelvesPath,
   buildDeviceDictionariesPath,
   buildDeviceFontsPath,
@@ -1168,6 +1173,15 @@ export class DeviceScopedSyncEngine {
       }
     }
 
+    // ── 8. Prune files belonging to disabled categories ──────────────────────
+    if (strategy !== 'receive') {
+      try {
+        await pruneDisabledSyncCategories(this.provider, deviceId, categories, peerIds);
+      } catch (e) {
+        console.warn('[deviceSync] prune disabled categories failed', e);
+      }
+    }
+
     result.failedBooks = failedBooks;
     result.failures = failedBooks.length;
     result.booksSynced = touchedHashes.size;
@@ -1396,6 +1410,102 @@ export class DeviceScopedSyncEngine {
 }
 
 const SETTINGS_META_STORAGE_KEY = 'fork-sync-settings-meta';
+
+const safeRemove = async (provider: FileSyncProvider, path: string): Promise<void> => {
+  try {
+    await provider.deleteDir(path);
+  } catch {
+    // Ignore missing files or directories during cleanup.
+  }
+};
+
+/**
+ * Removes files in the sync folder / remote storage that belong to categories
+ * the user has disabled (`false`). Device-scoped JSON files under
+ * `devices/<deviceId>/` are always removed; shared `blobs/<kind>/` directories
+ * are removed only when no other peer device references that category.
+ */
+export const pruneDisabledSyncCategories = async (
+  provider: FileSyncProvider,
+  deviceId: string,
+  categories: DeviceSyncCategories,
+  knownPeerIds?: string[],
+): Promise<void> => {
+  const root = provider.rootPath;
+  const peerIds = knownPeerIds ?? (await listPeerDeviceIds(provider, deviceId));
+
+  if (!categories.syncBookshelves) {
+    await safeRemove(provider, buildDeviceBookshelvesPath(root, deviceId));
+  }
+  if (!categories.syncVocabulary) {
+    await safeRemove(provider, buildDeviceVocabularyPath(root, deviceId));
+  }
+  if (!categories.syncSettings) {
+    await safeRemove(provider, buildDeviceSettingsPath(root, deviceId));
+  }
+  if (!categories.syncProgress && !categories.syncNotes) {
+    await safeRemove(provider, buildDeviceBooksDirPath(root, deviceId));
+    await safeRemove(provider, deviceManifestPath(root, deviceId));
+  }
+  if (!categories.syncFonts) {
+    await safeRemove(provider, buildDeviceFontsPath(root, deviceId));
+    let anyPeerHasFonts = false;
+    for (const peerId of peerIds) {
+      if (await provider.head(buildDeviceFontsPath(root, peerId))) {
+        anyPeerHasFonts = true;
+        break;
+      }
+    }
+    if (!anyPeerHasFonts) {
+      await safeRemove(provider, buildBlobFontsRootPath(root));
+    }
+  }
+  if (!categories.syncDictionaries) {
+    await safeRemove(provider, buildDeviceDictionariesPath(root, deviceId));
+    let anyPeerHasDicts = false;
+    for (const peerId of peerIds) {
+      if (await provider.head(buildDeviceDictionariesPath(root, peerId))) {
+        anyPeerHasDicts = true;
+        break;
+      }
+    }
+    if (!anyPeerHasDicts) {
+      await safeRemove(provider, buildBlobDictionariesRootPath(root));
+    }
+  }
+  if (!categories.syncBooks) {
+    // Strip uploadedHashes from this device's index and remove blobs/books if no peer uses them.
+    try {
+      const libPath = buildDeviceLibraryPath(root, deviceId);
+      const parsed = parseRemoteLibraryIndex(await provider.readText(libPath));
+      if (parsed && parsed.uploadedHashes && parsed.uploadedHashes.length > 0) {
+        await writeJson(provider, libPath, {
+          ...parsed,
+          uploadedHashes: [],
+          updatedAt: Date.now(),
+        });
+      }
+    } catch {
+      // Non-fatal
+    }
+    let anyPeerHasBooks = false;
+    for (const peerId of peerIds) {
+      const peerLib = parseRemoteLibraryIndex(
+        await provider.readText(buildDeviceLibraryPath(root, peerId)),
+      );
+      if (peerLib?.uploadedHashes && peerLib.uploadedHashes.length > 0) {
+        anyPeerHasBooks = true;
+        break;
+      }
+    }
+    if (!anyPeerHasBooks) {
+      await safeRemove(provider, buildBlobBooksRootPath(root));
+    }
+  }
+  if (!categories.syncCovers && peerIds.length === 0) {
+    await safeRemove(provider, buildBlobCoversRootPath(root));
+  }
+};
 
 /** Simple deterministic FNV-1a 32-bit hex hash for comparing sanitized settings snapshots. */
 const fnv1aHash = (input: string): string => {
