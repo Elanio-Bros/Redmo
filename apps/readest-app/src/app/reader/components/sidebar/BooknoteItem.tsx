@@ -346,7 +346,13 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
                 }}
               ></div>
             )}
-            <div className={clsx('content font-size-sm line-clamp-3', item.note && 'mt-2')}>
+            <div
+              className={clsx(
+                'content font-size-sm',
+                settings.truncateNotes && 'line-clamp-3',
+                item.note && 'mt-2',
+              )}
+            >
               <span
                 className={clsx(
                   'booknote-text inline leading-normal',

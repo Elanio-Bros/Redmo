@@ -750,6 +750,8 @@ export interface SystemSettings {
   reverseWheelPaging: boolean;
   /** Hide the e-ink library's Previous/Next buttons; keys still page. */
   hideBookshelfPageButtons: boolean;
+  /** When true, clamps long highlights/notes to 3 lines in notes panels (default false: show full note). */
+  truncateNotes?: boolean;
   alwaysShowStatusBar: boolean;
   openLastBooks: boolean;
   lastOpenBooks: string[];

@@ -99,6 +99,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   const [resetZoomOnPageTurn, setResetZoomOnPageTurn] = useState(
     viewSettings.resetZoomOnPageTurn ?? true,
   );
+  const [truncateNotes, setTruncateNotes] = useState(settings.truncateNotes ?? false);
   const [animated, setAnimated] = useState(viewSettings.animated);
   const [pageTurnStyle, setPageTurnStyle] = useState(viewSettings.pageTurnStyle || 'push');
   const [isEink, setIsEink] = useState(viewSettings.isEink);
@@ -733,6 +734,16 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
             const next = !resetZoomOnPageTurn;
             setResetZoomOnPageTurn(next);
             void saveViewSettings(envConfig, bookKey, 'resetZoomOnPageTurn', next, true, true);
+          }}
+        />
+        <SettingsSwitchRow
+          label={_('Truncate Long Notes')}
+          description={_('Limit long highlights and notes to 3 lines in notes panels')}
+          checked={truncateNotes}
+          onChange={() => {
+            const next = !truncateNotes;
+            setTruncateNotes(next);
+            void saveSysSettings(envConfig, 'truncateNotes', next);
           }}
         />
         {bookData && (

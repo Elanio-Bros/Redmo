@@ -1077,7 +1077,10 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                     {note.text && (
                       <blockquote
                         dir='auto'
-                        className='rounded-e-md border-s-4 py-1.5 ps-3 pe-2 text-sm leading-relaxed select-text'
+                        className={clsx(
+                          'rounded-e-md border-s-4 py-1.5 ps-3 pe-2 text-sm leading-relaxed select-text',
+                          settings.truncateNotes && 'line-clamp-3',
+                        )}
                         style={{
                           borderInlineStartColor: `color-mix(in srgb, ${hex} 85%, transparent)`,
                           backgroundColor: `color-mix(in srgb, ${hex} 12%, transparent)`,
@@ -1092,6 +1095,7 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                         dir='auto'
                         className={clsx(
                           'text-base-content/90 text-sm leading-relaxed whitespace-pre-wrap select-text',
+                          settings.truncateNotes && 'line-clamp-3',
                           note.text && 'mt-2',
                         )}
                       >

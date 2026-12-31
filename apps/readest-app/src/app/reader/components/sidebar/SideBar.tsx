@@ -24,8 +24,8 @@ import useSidebar from '../../hooks/useSidebar';
 import SearchBar from './SearchBar';
 import SearchResults from './SearchResults';
 
-const MIN_SIDEBAR_WIDTH = 0.05;
-const MAX_SIDEBAR_WIDTH = 0.45;
+const MIN_SIDEBAR_WIDTH = 0.15;
+const MAX_SIDEBAR_WIDTH = 0.75;
 
 // The screen's orientation, not the viewport's: Android's on-screen keyboard
 // can shorten a portrait phone's viewport until it is wider than tall.
@@ -46,7 +46,7 @@ const SideBar = ({}) => {
   const searchNavState = sideBarBookKey ? getSearchNavState(sideBarBookKey) : null;
   const { searchResults = null, searchTerm = '' } = searchNavState || {};
   const { getView, getViewSettings } = useReaderStore();
-  const isMobile = window.innerWidth < 640;
+  const isMobile = useMediaQuery({ maxWidth: 639 });
   const [isFullHeightInMobile, setIsFullHeightInMobile] = useState(isMobile);
   // A phone in landscape leaves the TOC little height, so the book card gives
   // way and the Book Menu offers Book Details instead (#8351).
@@ -292,8 +292,8 @@ const SideBar = ({}) => {
         `}</style>
         <div
           className={clsx(
-            'drag-bar absolute top-0 h-full w-0.5 cursor-col-resize bg-transparent p-1',
-            uiRtl ? '-left-2' : '-right-2',
+            'drag-bar group absolute top-0 z-10 flex h-full w-3 cursor-col-resize touch-none items-center justify-center bg-transparent',
+            uiRtl ? '-left-1.5' : '-right-1.5',
             isMobile && 'hidden',
           )}
           role='slider'
@@ -304,7 +304,9 @@ const SideBar = ({}) => {
           onMouseDown={handleHorizontalDragStart}
           onTouchStart={handleHorizontalDragStart}
           onKeyDown={handleDragKeyDown}
-        ></div>
+        >
+          <div className='bg-base-content/20 group-hover:bg-primary/60 group-active:bg-primary h-10 w-1 rounded-full transition-colors' />
+        </div>
         <div className='shrink-0'>
           {isMobile && (
             <div

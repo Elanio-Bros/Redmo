@@ -363,6 +363,7 @@ export const DEFAULT_SYSTEM_SETTINGS: Partial<SystemSettings> = {
   gamepadEnabled: true,
   reverseWheelPaging: false,
   hideBookshelfPageButtons: true,
+  truncateNotes: false,
   openLastBooks: false,
   lastOpenBooks: [],
   autoImportBooksOnOpen: false,
