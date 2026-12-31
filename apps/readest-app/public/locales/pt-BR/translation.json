@@ -3889,5 +3889,10 @@
   "View on GitHub": "Ver no GitHub",
   "New release available on GitHub.": "Nova versão disponível no GitHub.",
   "GitHub Update Repository": "Repositório GitHub de Atualizações",
-  "Public GitHub repository (owner/repo) for automatic releases": "Repositório público no GitHub (usuario/repo) para atualizações automáticas"
+  "Public GitHub repository (owner/repo) for automatic releases": "Repositório público no GitHub (usuario/repo) para atualizações automáticas",
+  "More options": "Mais opções",
+  "Repository (owner/repo or GitHub URL)": "Repositório (usuario/repo ou URL do GitHub)",
+  "How automatic updates work": "Como funcionam as atualizações automáticas",
+  "The app checks the latest public GitHub Release from this repository and downloads the installer automatically for your platform (Android APK, Windows EXE/MSI, or Linux AppImage/DEB).": "O aplicativo verifica a última Release pública no GitHub deste repositório e baixa o instalador automaticamente para o seu sistema (Android APK, Windows EXE/MSI ou Linux AppImage/DEB).",
+  "Leave this field empty to use the repository configured at build time or disable automatic update checks.": "Deixe em branco para usar o repositório configurado no build ou desativar a verificação automática."
 }

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import { MdArrowBackIosNew, MdClose } from 'react-icons/md';
+import { PiDotsThreeVerticalBold } from 'react-icons/pi';
 import { invoke } from '@tauri-apps/api/core';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -41,6 +43,8 @@ export const AboutWindow = () => {
     getForkGitHubReleaseRepo(settings.githubUpdateRepo),
   );
   const [repoSavedFeedback, setRepoSavedFeedback] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showRepoConfig, setShowRepoConfig] = useState(false);
   const [browserInfo, setBrowserInfo] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   // Closing the dialog abandons a running check: only the latest check may
@@ -137,6 +141,8 @@ export const AboutWindow = () => {
     if (isOpen) {
       setGithubRepoInput(getForkGitHubReleaseRepo(settings.githubUpdateRepo));
       setRepoSavedFeedback(false);
+      setShowMoreMenu(false);
+      setShowRepoConfig(false);
     }
   }, [isOpen, settings.githubUpdateRepo]);
 
@@ -152,6 +158,8 @@ export const AboutWindow = () => {
     checkIdRef.current++;
     setIsOpen(false);
     setUpdateStatus(null);
+    setShowMoreMenu(false);
+    setShowRepoConfig(false);
   };
 
   const versionInfo = `${_('Version {{version}}', { version: getAppVersion() })} (${browserInfo})`;
@@ -174,123 +182,204 @@ export const AboutWindow = () => {
     <Dialog
       id='about_window'
       isOpen={isOpen}
-      title={_('About Readest')}
+      title={showRepoConfig ? _('GitHub Update Repository') : _('About Readest')}
       onClose={handleClose}
+      onBack={showRepoConfig ? () => setShowRepoConfig(false) : handleClose}
       boxClassName='sm:w-[480px]! sm:max-w-(--breakpoint-sm)! sm:h-auto'
-    >
-      {isOpen && (
-        <div className='about-content flex flex-col items-center justify-center gap-4 pb-10 sm:pb-0'>
-          <div className='flex flex-1 flex-col items-center justify-end gap-2 px-8 py-2'>
-            <div className='mb-2 mt-6'>
-              <Image
-                src={getAppIconSrc(appService?.isEink)}
-                alt='App Logo'
-                className='h-20 w-20'
-                width={64}
-                height={64}
-              />
-            </div>
-            <div className='flex select-text flex-col items-center'>
-              <h2 className='mb-2 text-2xl font-bold'>Readest</h2>
-              <button
-                type='button'
-                title={_('Copy')}
-                className='text-neutral-content text-center text-sm'
-                onClick={handleCopyVersion}
-              >
-                {versionInfo}
-              </button>
-            </div>
-            <div className='my-1 h-5'>
-              {!updateStatus && (
+      header={
+        <div className='relative flex h-11 w-full items-center justify-between'>
+          {showRepoConfig ? (
+            <button
+              type='button'
+              aria-label={_('Back')}
+              onClick={() => setShowRepoConfig(false)}
+              className='btn btn-ghost btn-circle flex h-8 min-h-8 w-8 items-center justify-center p-0'
+            >
+              <MdArrowBackIosNew className='h-4 w-4 rtl:-scale-x-100' />
+            </button>
+          ) : (
+            <div className='w-8 shrink-0' />
+          )}
+          <div className='pointer-events-none absolute inset-0 flex h-11 items-center justify-center px-16'>
+            <span className='line-clamp-1 text-center font-bold'>
+              {showRepoConfig ? _('GitHub Update Repository') : _('About Readest')}
+            </span>
+          </div>
+          <div className='relative flex items-center gap-1'>
+            {appService?.hasUpdater && !showRepoConfig && (
+              <div className='relative'>
                 <button
-                  className='btn btn-sm btn-primary cursor-pointer p-1 text-xs'
-                  onClick={appService?.hasUpdater ? handleCheckUpdate : handleShowRecentUpdates}
+                  type='button'
+                  aria-label={_('More options')}
+                  title={_('More options')}
+                  onClick={() => setShowMoreMenu((prev) => !prev)}
+                  className='btn btn-ghost btn-circle flex h-7 min-h-7 w-7 items-center justify-center p-0 sm:h-6 sm:min-h-6 sm:w-6'
                 >
-                  {_('Check Update')}
+                  <PiDotsThreeVerticalBold className='h-4 w-4' />
                 </button>
-              )}
-              {updateStatus === 'updated' && (
-                <p className='text-neutral-content mt-2 text-xs'>
-                  {_('Already the latest version')}
-                </p>
-              )}
-              {updateStatus === 'checking' && (
-                <p className='text-neutral-content mt-2 text-xs'>{_('Checking for updates...')}</p>
-              )}
-              {updateStatus === 'error' && (
-                <p className='text-error mt-2 text-xs'>{_('Error checking for updates')}</p>
-              )}
-            </div>
-            {appService?.hasUpdater && (
-              <div className='mt-3 w-full max-w-xs space-y-1.5'>
-                <label
-                  htmlFor='about-github-update-repo'
-                  className='text-base-content/70 block text-start text-xs font-medium'
-                >
-                  {_('GitHub Update Repository')}
-                </label>
-                <div className='flex items-center gap-1.5'>
-                  <input
-                    id='about-github-update-repo'
-                    type='text'
-                    dir='ltr'
-                    spellCheck={false}
-                    placeholder='owner/repo'
-                    value={githubRepoInput}
-                    onChange={(e) => setGithubRepoInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') void handleSaveGithubRepo();
-                    }}
-                    className='input input-xs input-bordered bg-base-100 h-8 min-h-8 flex-1 font-mono text-xs'
-                  />
-                  <button
-                    type='button'
-                    onClick={() => void handleSaveGithubRepo()}
-                    className='btn btn-xs btn-ghost eink-bordered h-8 min-h-8 px-2.5'
-                  >
-                    {repoSavedFeedback ? _('Saved') : _('Save')}
-                  </button>
-                </div>
+                {showMoreMenu && (
+                  <>
+                    <div
+                      className='fixed inset-0 z-20'
+                      onClick={() => setShowMoreMenu(false)}
+                    />
+                    <div className='bg-base-100 border-base-300 eink-bordered absolute end-0 top-8 z-30 w-56 rounded-xl border p-1 shadow-xl'>
+                      <button
+                        type='button'
+                        onClick={() => {
+                          setShowMoreMenu(false);
+                          setShowRepoConfig(true);
+                        }}
+                        className='hover:bg-base-200 flex w-full items-center rounded-lg px-3 py-2 text-start text-xs font-medium transition-colors'
+                      >
+                        {_('GitHub Update Repository')}
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             )}
-            <StoreRatingLink />
+            <button
+              type='button'
+              aria-label={_('Close')}
+              aria-hidden={!isOpen}
+              onClick={handleClose}
+              className='bg-base-300/65 eink:bg-transparent btn btn-ghost btn-circle flex h-7 min-h-7 w-7 items-center justify-center p-0 focus:outline-hidden sm:h-6 sm:min-h-6 sm:w-6'
+            >
+              <MdClose className='h-4 w-4' />
+            </button>
           </div>
-
-          <hr aria-hidden='true' className='border-base-300 my-12 w-full sm:my-4' />
-
-          <div
-            className='flex flex-1 flex-col items-center justify-start gap-2 px-4 text-center'
-            dir='ltr'
-          >
-            <p className='text-neutral-content text-sm'>
-              © {new Date().getFullYear()} Bilingify LLC. All rights reserved.
-            </p>
-
-            <p className='text-neutral-content text-xs'>
-              This software is licensed under the{' '}
-              <Link
-                href='https://www.gnu.org/licenses/agpl-3.0.html'
-                className='text-blue-500 underline'
-              >
-                GNU Affero General Public License v3.0
-              </Link>
-              . You are free to use, modify, and distribute this software under the terms of the
-              AGPL v3 license. Please see the license for more details.
-            </p>
-            <p className='text-neutral-content text-xs'>
-              Source code is available at{' '}
-              <Link href='https://github.com/readest/readest' className='text-blue-500 underline'>
-                GitHub
-              </Link>
-              .
-            </p>
-
-            <LegalLinks />
-          </div>
-          <SupportLinks />
         </div>
-      )}
+      }
+    >
+      {isOpen &&
+        (showRepoConfig ? (
+          <div className='flex flex-col gap-4 px-5 pb-6 pt-3'>
+            <div className='space-y-2'>
+              <label
+                htmlFor='about-github-update-repo'
+                className='text-base-content block text-sm font-medium'
+              >
+                {_('Repository (owner/repo or GitHub URL)')}
+              </label>
+              <div className='flex items-center gap-2'>
+                <input
+                  id='about-github-update-repo'
+                  type='text'
+                  dir='ltr'
+                  spellCheck={false}
+                  placeholder='owner/repo'
+                  value={githubRepoInput}
+                  onChange={(e) => setGithubRepoInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void handleSaveGithubRepo();
+                  }}
+                  className='input input-sm input-bordered bg-base-100 h-9 min-h-9 flex-1 font-mono text-xs'
+                />
+                <button
+                  type='button'
+                  onClick={() => void handleSaveGithubRepo()}
+                  className='btn btn-sm btn-primary h-9 min-h-9 px-4'
+                >
+                  {repoSavedFeedback ? _('Saved') : _('Save')}
+                </button>
+              </div>
+            </div>
+            <div className='bg-base-200/70 border-base-300/70 space-y-1.5 rounded-xl border p-3.5 text-xs leading-relaxed text-base-content/75'>
+              <p className='text-base-content font-semibold'>{_('How automatic updates work')}</p>
+              <p>
+                {_(
+                  'The app checks the latest public GitHub Release from this repository and downloads the installer automatically for your platform (Android APK, Windows EXE/MSI, or Linux AppImage/DEB).',
+                )}
+              </p>
+              <p>
+                {_(
+                  'Leave this field empty to use the repository configured at build time or disable automatic update checks.',
+                )}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className='about-content flex flex-col items-center justify-center gap-4 pb-10 sm:pb-0'>
+            <div className='flex flex-1 flex-col items-center justify-end gap-2 px-8 py-2'>
+              <div className='mb-2 mt-6'>
+                <Image
+                  src={getAppIconSrc(appService?.isEink)}
+                  alt='App Logo'
+                  className='h-20 w-20'
+                  width={64}
+                  height={64}
+                />
+              </div>
+              <div className='flex select-text flex-col items-center'>
+                <h2 className='mb-2 text-2xl font-bold'>Readest</h2>
+                <button
+                  type='button'
+                  title={_('Copy')}
+                  className='text-neutral-content text-center text-sm'
+                  onClick={handleCopyVersion}
+                >
+                  {versionInfo}
+                </button>
+              </div>
+              <div className='my-1 h-5'>
+                {!updateStatus && (
+                  <button
+                    className='btn btn-sm btn-primary cursor-pointer p-1 text-xs'
+                    onClick={appService?.hasUpdater ? handleCheckUpdate : handleShowRecentUpdates}
+                  >
+                    {_('Check Update')}
+                  </button>
+                )}
+                {updateStatus === 'updated' && (
+                  <p className='text-neutral-content mt-2 text-xs'>
+                    {_('Already the latest version')}
+                  </p>
+                )}
+                {updateStatus === 'checking' && (
+                  <p className='text-neutral-content mt-2 text-xs'>{_('Checking for updates...')}</p>
+                )}
+                {updateStatus === 'error' && (
+                  <p className='text-error mt-2 text-xs'>{_('Error checking for updates')}</p>
+                )}
+              </div>
+              <StoreRatingLink />
+            </div>
+
+            <hr aria-hidden='true' className='border-base-300 my-12 w-full sm:my-4' />
+
+            <div
+              className='flex flex-1 flex-col items-center justify-start gap-2 px-4 text-center'
+              dir='ltr'
+            >
+              <p className='text-neutral-content text-sm'>
+                © {new Date().getFullYear()} Bilingify LLC. All rights reserved.
+              </p>
+
+              <p className='text-neutral-content text-xs'>
+                This software is licensed under the{' '}
+                <Link
+                  href='https://www.gnu.org/licenses/agpl-3.0.html'
+                  className='text-blue-500 underline'
+                >
+                  GNU Affero General Public License v3.0
+                </Link>
+                . You are free to use, modify, and distribute this software under the terms of the
+                AGPL v3 license. Please see the license for more details.
+              </p>
+              <p className='text-neutral-content text-xs'>
+                Source code is available at{' '}
+                <Link href='https://github.com/readest/readest' className='text-blue-500 underline'>
+                  GitHub
+                </Link>
+                .
+              </p>
+
+              <LegalLinks />
+            </div>
+            <SupportLinks />
+          </div>
+        ))}
     </Dialog>
   );
 };
