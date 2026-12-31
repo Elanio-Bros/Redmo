@@ -490,14 +490,14 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
                     toggleMobilePinned();
                   }
                 }}
-                aria-label={mobilePinned ? _('Unpin sidebar') : _('Pin sidebar')}
-                title={mobilePinned ? _('Unpin sidebar') : _('Pin sidebar')}
+                aria-label={mobileMode === 'mobile-pinned' ? _('Unpin sidebar') : _('Pin sidebar')}
+                title={mobileMode === 'mobile-pinned' ? _('Unpin sidebar') : _('Pin sidebar')}
                 className={clsx(
                   'btn btn-ghost btn-circle flex h-9 min-h-9 w-9 items-center justify-center p-0',
-                  mobilePinned && 'text-primary',
+                  mobileMode === 'mobile-pinned' && 'text-primary',
                 )}
               >
-                {mobilePinned ? (
+                {mobileMode === 'mobile-pinned' ? (
                   <MdPushPin aria-hidden='true' className='h-4 w-4' />
                 ) : (
                   <MdOutlinePushPin aria-hidden='true' className='h-4 w-4' />

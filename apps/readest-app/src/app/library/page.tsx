@@ -63,6 +63,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useShallow } from 'zustand/react/shallow';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
+import { useFileSyncStore } from '@/store/fileSyncStore';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { useLibraryGamepad } from './hooks/useLibraryGamepad';
 import { useLibraryRefresh } from './hooks/useLibraryRefresh';
@@ -2415,6 +2416,14 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     offlinePremiumLabel,
     onMetadataValueClick: handleMetadataValueClick,
   };
+  const { activeFileSyncKind, activeFileSync } = useFileSyncStore(
+    useShallow((s) => ({
+      activeFileSyncKind: s.activeKind,
+      activeFileSync: s.activeKind ? s.byKind[s.activeKind] : null,
+    })),
+  );
+  const isBackgroundSyncing = isSyncing || isPullingLibrary || !!activeFileSync?.isSyncing;
+
   // The pinned Book Details sits on the end edge and takes its safe-area inset from the shelf.
   const detailsEdge = getDirFromUILanguage() === 'rtl' ? 'left' : 'right';
   const shelfInset = (edge: 'left' | 'right') =>
@@ -2432,15 +2441,29 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         appService?.hasRoundedWindow && isRoundedWindow && 'window-border rounded-window',
       )}
     >
-      {(loading || isSyncing || isPullingLibrary) && (
-        <div
-          className={clsx(
-            'fixed inset-0 z-50 flex items-center justify-center',
-            // The pull alone can take minutes, or hang: keep the empty library usable meanwhile.
-            !loading && !isSyncing && 'pointer-events-none',
-          )}
-        >
+      {loading && (
+        <div className='fixed inset-0 z-50 flex items-center justify-center'>
           <Spinner loading />
+        </div>
+      )}
+      {isBackgroundSyncing && (
+        <div
+          role='status'
+          aria-live='polite'
+          data-sync-kind={activeFileSyncKind ?? undefined}
+          className='bg-base-100/95 border-base-300 eink-bordered pointer-events-none fixed bottom-4 end-4 z-50 flex max-w-xs items-center gap-2.5 rounded-full border px-3.5 py-2 shadow-lg backdrop-blur-sm'
+        >
+          <span className='loading loading-spinner loading-xs text-primary shrink-0' />
+          <div className='flex min-w-0 flex-col'>
+            <span className='truncate text-xs font-medium'>
+              {activeFileSync?.progressLabel || _('Syncing...')}
+            </span>
+            {activeFileSync?.progressDetail && (
+              <span className='text-base-content/60 truncate text-[11px]'>
+                {activeFileSync.progressDetail}
+              </span>
+            )}
+          </div>
         </div>
       )}
       <div className='flex min-h-0 grow'>

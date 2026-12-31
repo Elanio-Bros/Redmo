@@ -276,7 +276,7 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
                 className={segBtn(activeMode === 'webtoon')}
                 onClick={() => applyReadingMode('webtoon')}
               >
-                {_('Webtoon')}
+                {_('Seamless Scroll')}
               </button>
               <button
                 type='button'
