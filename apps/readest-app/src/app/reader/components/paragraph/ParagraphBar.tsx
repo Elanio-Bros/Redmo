@@ -338,7 +338,7 @@ const ParagraphBar: React.FC<ParagraphBarProps> = ({
         <div className='flex min-w-[6rem] items-center justify-center px-1'>
           {isLoading ? (
             <div className='flex items-center gap-2'>
-              <span className='loading loading-dots loading-sm text-base-content/60' />
+              <span className='loading loading-spinner loading-sm text-base-content/60' />
               <span className='text-base-content/60 text-sm'>{_('Loading')}</span>
             </div>
           ) : (

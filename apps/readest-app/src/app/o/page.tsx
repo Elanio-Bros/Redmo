@@ -163,7 +163,7 @@ const OpenAnnotationLanding = () => {
             role='status'
             aria-live='polite'
           >
-            <span className='loading loading-dots loading-md text-primary' aria-hidden='true' />
+            <span className='loading loading-spinner loading-md text-primary' aria-hidden='true' />
             <span className='text-base-content/70 text-sm'>{_('Opening Readest...')}</span>
           </div>
         )}

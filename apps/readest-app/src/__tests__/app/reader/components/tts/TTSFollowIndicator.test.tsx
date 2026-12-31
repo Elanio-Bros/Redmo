@@ -46,7 +46,7 @@ describe('TTSFollowIndicator', () => {
   it('shows a loading affordance and the following look while syncing', () => {
     const { container, getByText } = render(<TTSFollowIndicator status='syncing' />);
     expect(getByText('Following audio')).toBeTruthy();
-    expect(container.querySelector('.loading-dots')).toBeTruthy();
+    expect(container.querySelector('.loading-spinner')).toBeTruthy();
   });
 
   it('renders nothing when idle', () => {

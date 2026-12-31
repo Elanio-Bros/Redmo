@@ -78,7 +78,7 @@ const EpisodesView = ({
               {isPending && (
                 <span
                   aria-hidden='true'
-                  className='loading loading-xs not-eink:loading-dots eink:loading-spinner shrink-0'
+                  className='loading loading-xs loading-spinner shrink-0'
                 />
               )}
             </div>

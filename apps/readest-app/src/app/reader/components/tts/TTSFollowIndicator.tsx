@@ -101,7 +101,7 @@ const TTSFollowIndicator: React.FC<TTSFollowIndicatorProps> = ({
     >
       {status === 'syncing' ? (
         <span
-          className='loading loading-dots loading-xs shrink-0'
+          className='loading loading-spinner loading-xs shrink-0'
           aria-hidden='true'
           data-testid='tts-follow-syncing'
         />

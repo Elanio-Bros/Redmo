@@ -94,9 +94,7 @@ export const useOpenBook = ({ setLoading, handleBookDownload }: UseOpenBookOptio
         showReaderWindow(appService, [book.hash], queryParams);
         return false;
       }
-      setTimeout(() => {
-        navigateToReader(router, [book.hash], queryParams);
-      }, 0);
+      navigateToReader(router, [book.hash], queryParams);
       return true;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

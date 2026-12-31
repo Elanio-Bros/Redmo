@@ -3,7 +3,7 @@
 import clsx from 'clsx';
 import dayjs from 'dayjs';
 import * as CFI from 'foliate-js/epubcfi.js';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import {
   MdArrowBack,
@@ -20,6 +20,8 @@ import {
 } from 'react-icons/md';
 
 import type { Book } from '@/types/book';
+import type { SystemSettings } from '@/types/settings';
+import type { AppService } from '@/types/system';
 import { useEnv } from '@/context/EnvContext';
 import { useBookCoverUrl } from '@/hooks/useBookCoverUrl';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -164,6 +166,41 @@ const BookCoverThumb: React.FC<{ book?: Book }> = React.memo(({ book }) => {
 });
 BookCoverThumb.displayName = 'BookCoverThumb';
 
+let cachedGlobalNotes: { facets: GlobalNoteFacets; notes: IndexedBookNote[] } | null = null;
+let sessionBackfilledCount = -1;
+let warmInFlight = false;
+
+/**
+ * Pre-warms the notes index and in-memory cache in the background while the
+ * library is idle, so opening the Notes tab renders instantaneously.
+ */
+export const warmGlobalNotesCache = async (
+  appService: AppService,
+  libraryBooks: Book[],
+  settings: SystemSettings,
+): Promise<number | null> => {
+  if (warmInFlight) return cachedGlobalNotes?.facets.total ?? null;
+  warmInFlight = true;
+  try {
+    return await withNotesIndexDb(appService, async (db) => {
+      if (sessionBackfilledCount !== libraryBooks.length) {
+        await backfillNotesIndexIfNeeded(db, appService, libraryBooks, settings);
+        sessionBackfilledCount = libraryBooks.length;
+      }
+      const [facets, notes] = await Promise.all([
+        getGlobalNoteFacets(db),
+        queryGlobalNotes(db, { kind: 'all', groupByBook: false }),
+      ]);
+      cachedGlobalNotes = { facets, notes };
+      return facets.total;
+    });
+  } catch {
+    return cachedGlobalNotes?.facets.total ?? null;
+  } finally {
+    warmInFlight = false;
+  }
+};
+
 const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
   libraryBooks,
   onOpenNote,
@@ -193,9 +230,11 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     };
   }, []);
 
-  const [notes, setNotes] = useState<IndexedBookNote[]>([]);
-  const [facets, setFacets] = useState<GlobalNoteFacets | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [notes, setNotes] = useState<IndexedBookNote[]>(() => cachedGlobalNotes?.notes ?? []);
+  const [facets, setFacets] = useState<GlobalNoteFacets | null>(
+    () => cachedGlobalNotes?.facets ?? null,
+  );
+  const [loading, setLoading] = useState(() => !cachedGlobalNotes);
   const [indexingProgress, setIndexingProgress] = useState<{
     done: number;
     total: number;
@@ -211,10 +250,12 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     return map;
   }, [libraryBooks]);
 
+  const deferredBooks = useDeferredValue(libraryBooks);
+
   // Map each book hash -> enabled shelf labels (excluding transient "Recently read")
   const shelvesByBookHash = useMemo(() => {
     const map = new Map<string, string[]>();
-    const activeBooks = libraryBooks.filter((b) => !b.deletedAt);
+    const activeBooks = deferredBooks.filter((b) => !b.deletedAt);
     if (activeBooks.length === 0) return map;
     const definitions = readBookshelves({
       bookshelves: settings.bookshelves,
@@ -236,7 +277,7 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
       }
     }
     return map;
-  }, [libraryBooks, settings.bookshelves, settings.libraryRecentShelfEnabled, _]);
+  }, [deferredBooks, settings.bookshelves, settings.libraryRecentShelfEnabled, _]);
 
   // Escape / Android Back exits the selected book back to the list of annotated documents
   useKeyDownActions({
@@ -252,47 +293,53 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  // Backfill unindexed books once when view opens or library changes
+  // Backfill unindexed books in background after initial query completes
   const backfillInFlightRef = useRef(false);
   useEffect(() => {
     if (!appService || backfillInFlightRef.current) return;
+    if (sessionBackfilledCount === libraryBooks.length) return;
     let cancelled = false;
-    backfillInFlightRef.current = true;
 
-    void withNotesIndexDb(appService, async (db) => {
-      const indexedCount = await backfillNotesIndexIfNeeded(
-        db,
-        appService,
-        libraryBooks,
-        settings,
-        (done, total) => {
+    const timer = window.setTimeout(() => {
+      if (cancelled || backfillInFlightRef.current) return;
+      backfillInFlightRef.current = true;
+      void withNotesIndexDb(appService, async (db) => {
+        const indexedCount = await backfillNotesIndexIfNeeded(
+          db,
+          appService,
+          libraryBooks,
+          settings,
+          (done, total) => {
+            if (!cancelled) {
+              setIndexingProgress(done < total ? { done, total } : null);
+            }
+          },
+        );
+        sessionBackfilledCount = libraryBooks.length;
+        return indexedCount;
+      })
+        .then((indexedCount) => {
           if (!cancelled) {
-            setIndexingProgress(done < total ? { done, total } : null);
+            setIndexingProgress(null);
+            if (indexedCount > 0) {
+              setRefreshTick((t) => t + 1);
+            }
           }
-        },
-      );
-      return indexedCount;
-    })
-      .then((indexedCount) => {
-        if (!cancelled) {
-          setIndexingProgress(null);
-          if (indexedCount > 0) {
-            setRefreshTick((t) => t + 1);
+        })
+        .catch((err) => {
+          console.warn('Global notes backfill failed:', err);
+          if (!cancelled) {
+            setIndexingProgress(null);
           }
-        }
-      })
-      .catch((err) => {
-        console.warn('Global notes backfill failed:', err);
-        if (!cancelled) {
-          setIndexingProgress(null);
-        }
-      })
-      .finally(() => {
-        backfillInFlightRef.current = false;
-      });
+        })
+        .finally(() => {
+          backfillInFlightRef.current = false;
+        });
+    }, 600);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appService, libraryBooks.length]);
@@ -301,7 +348,15 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
   useEffect(() => {
     if (!appService) return;
     let cancelled = false;
-    setLoading(true);
+    const isUnfiltered =
+      !debouncedQuery &&
+      selectedColors.length === 0 &&
+      kindFilter === 'all' &&
+      selectedStyles.length === 0 &&
+      !selectedBookHash;
+    if (!cachedGlobalNotes || !isUnfiltered) {
+      setLoading(true);
+    }
     setErrorMessage(null);
 
     void withNotesIndexDb(appService, async (db) => {
@@ -320,6 +375,9 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     })
       .then(({ nextFacets, nextNotes }) => {
         if (cancelled) return;
+        if (isUnfiltered) {
+          cachedGlobalNotes = { facets: nextFacets, notes: nextNotes };
+        }
         setFacets(nextFacets);
         setNotes(nextNotes);
         onNotesCountChange?.(nextFacets.total);

@@ -168,7 +168,7 @@ const ShareLanding = () => {
             role='status'
             aria-live='polite'
           >
-            <span className='loading loading-dots loading-md text-primary' aria-hidden='true' />
+            <span className='loading loading-spinner loading-md text-primary' aria-hidden='true' />
           </div>
         </Card>
         <PageFooter tagline={_('Open-source ebook reader for everyone, on every device.')} />

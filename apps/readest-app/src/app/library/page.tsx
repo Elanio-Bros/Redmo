@@ -158,7 +158,7 @@ import BookshelfSidebar, {
   SIDEBAR_MOBILE_PINNED_STORAGE_KEY,
   type LibraryActiveTab,
 } from './components/BookshelfSidebar';
-import GlobalNotesView from './components/GlobalNotesView';
+import GlobalNotesView, { warmGlobalNotesCache } from './components/GlobalNotesView';
 import ImportMenuPopup from './components/ImportMenuPopup';
 import GroupHeader from './components/GroupHeader';
 import FailedImportsDialog, { FailedImport } from './components/FailedImportsDialog';
@@ -2311,6 +2311,45 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   useEffect(() => {
     if (isLibraryReady && shelfRendered && appShellVisible) notifyLaunchReady();
   }, [isLibraryReady, shelfRendered, appShellVisible]);
+
+  // Background pre-warming once the library is ready: prefetch the reader route,
+  // preload foliate-js view engine, and warm the global notes index/cache while idle
+  // so opening books and switching to Notes feels instantaneous.
+  useEffect(() => {
+    if (!libraryLoaded || !appService) return;
+    let cancelled = false;
+    const runWarmup = () => {
+      if (cancelled) return;
+      try {
+        router.prefetch('/reader');
+      } catch {
+        // Prefetch is best-effort
+      }
+      void import('foliate-js/view.js').catch(() => {});
+      void warmGlobalNotesCache(appService, libraryBooks, settings).then((count) => {
+        if (!cancelled && typeof count === 'number') {
+          setNotesCount(count);
+        }
+      });
+    };
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof idleWindow.requestIdleCallback === 'function') {
+      const id = idleWindow.requestIdleCallback(runWarmup, { timeout: 2000 });
+      return () => {
+        cancelled = true;
+        idleWindow.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(runWarmup, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [libraryLoaded, appService, libraryBooks.length]);
 
   useEffect(() => {
     if (!isLibraryReady || !libraryLoaded || shelfRendered || !isLaunching()) return;
