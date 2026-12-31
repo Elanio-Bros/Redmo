@@ -19,6 +19,7 @@ import { applyPageTurnAttributes } from '@/app/reader/hooks/useCapturedTurn';
 import { resolveImageViewerGesture } from '@/app/reader/utils/iframeEventHandlers';
 import { isTauriAppPlatform } from '@/services/environment';
 import { DEFAULT_SYSTEM_SETTINGS } from '@/services/constants';
+import { FORK_FLAGS } from '@/fork/branding';
 import {
   BoxedList,
   NavigationRow,
@@ -1012,13 +1013,15 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
             checked={isAutoCheckUpdates}
             onChange={toggleAutoCheckUpdates}
           />
-          <SettingsSwitchRow
-            label={_('Nightly Builds')}
-            description={isNightlyChannel ? _('Early daily builds') : ''}
-            checked={isNightlyChannel}
-            onChange={toggleNightlyChannel}
-            data-setting-id='settings.control.nightlyChannel'
-          />
+          {!FORK_FLAGS.disableOfficialUpdater && (
+            <SettingsSwitchRow
+              label={_('Nightly Builds')}
+              description={isNightlyChannel ? _('Early daily builds') : ''}
+              checked={isNightlyChannel}
+              onChange={toggleNightlyChannel}
+              data-setting-id='settings.control.nightlyChannel'
+            />
+          )}
         </BoxedList>
       )}
 

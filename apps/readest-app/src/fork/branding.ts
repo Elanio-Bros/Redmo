@@ -13,11 +13,29 @@ export const FORK_BRANDING = {
   dataSubdir: 'Readest',
   /** OPDS HTTP User-Agent header. */
   opdsUserAgent: 'ReadestFork/1.0 (OPDS Browser)',
+  /**
+   * Public GitHub repository (`owner/repo`) used for automatic update checks
+   * and downloads via GitHub Releases (Android APK, Windows EXE/MSI, Linux AppImage/DEB).
+   * Can also be injected at build time via `NEXT_PUBLIC_FORK_GITHUB_REPO` (set automatically
+   * in `.github/workflows/fork-build.yml`). Leave empty to disable auto-updates.
+   */
+  githubReleaseRepo: '',
   /** Optional fork homepage / repository URL (empty while repo is private). */
   homepageUrl: '',
   /** Optional support email/link (empty while private). */
   supportUrl: '',
 } as const;
+
+/**
+ * Resolves the configured `owner/repo` slug for GitHub Releases auto-updates.
+ * Build-time env `NEXT_PUBLIC_FORK_GITHUB_REPO` takes precedence when set by CI,
+ * falling back to `FORK_BRANDING.githubReleaseRepo`.
+ */
+export const getForkGitHubReleaseRepo = (): string => {
+  const fromEnv = (process.env['NEXT_PUBLIC_FORK_GITHUB_REPO'] ?? '').trim();
+  const raw = fromEnv || FORK_BRANDING.githubReleaseRepo.trim();
+  return raw.replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+};
 
 export const FORK_FLAGS = {
   /**

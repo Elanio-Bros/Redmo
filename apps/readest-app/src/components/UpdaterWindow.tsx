@@ -22,6 +22,13 @@ import { join } from '@tauri-apps/api/path';
 import { getLocale } from '@/utils/misc';
 import { getAndroidPlatformKey, setLastShownReleaseNotesVersion } from '@/helpers/updater';
 import type { ResolvedNightlyUpdate } from '@/helpers/updater';
+import { getForkGitHubReleaseRepo } from '@/fork/branding';
+import {
+  checkGitHubReleaseUpdate,
+  parseGitHubReleaseNotes,
+  type ResolvedGitHubReleaseUpdate,
+} from '@/services/updater/githubReleaseUpdater';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import {
   READEST_UPDATER_FILE,
   READEST_CHANGELOG_FILE,
@@ -91,11 +98,13 @@ export const UpdaterContent = ({
   lastVersion,
   checkUpdate = true,
   nightlyUpdate,
+  githubReleaseUpdate,
 }: {
   latestVersion?: string;
   lastVersion?: string;
   checkUpdate?: boolean;
   nightlyUpdate?: ResolvedNightlyUpdate;
+  githubReleaseUpdate?: ResolvedGitHubReleaseUpdate;
 }) => {
   const _ = useTranslation();
   const [targetLang, setTargetLang] = useState('EN');
@@ -377,7 +386,76 @@ export const UpdaterContent = ({
         }
       },
     });
+    const buildGitHubReleaseUpdate = (gh: ResolvedGitHubReleaseUpdate): GenericUpdate => ({
+      currentVersion,
+      version: gh.version,
+      date: gh.pubDate,
+      body: gh.notes,
+      downloadAndInstall: async (onEvent) => {
+        if (!appService) return;
+        let filePath: string;
+        if (gh.kind === 'appimage') {
+          filePath = await join(await desktopDir(), gh.assetName);
+        } else if (gh.kind === 'exe' && appService.isPortableApp) {
+          const execDir = await invoke<string>('get_executable_dir');
+          filePath = await join(execDir, gh.assetName);
+        } else {
+          filePath = await appService.resolveFilePath(gh.assetName, 'Cache');
+        }
+
+        await downloadWithProgress(gh.downloadUrl, filePath, onEvent);
+
+        if (gh.kind === 'apk') {
+          const res = await installPackage({ path: filePath });
+          if (!res.success) {
+            throw new Error(res.error || 'Failed to launch Android package installer');
+          }
+        } else if (gh.kind === 'appimage') {
+          const chmod = Command.create('chmod-appimage', ['+x', filePath]);
+          await chmod.execute();
+          const launch = Command.create('launch-appimage', [filePath]);
+          await launch.spawn();
+          setTimeout(async () => {
+            await exit(0);
+          }, 500);
+        } else if (gh.kind === 'deb') {
+          await openUrl(`file://${filePath}`);
+        } else {
+          // Windows installer (.exe / .msi)
+          const command = Command.create('start-readest', ['/C', 'start', '', filePath]);
+          await command.spawn();
+          setTimeout(async () => {
+            await exit(0);
+          }, 500);
+        }
+      },
+    });
     const checkForUpdates = async () => {
+      if (githubReleaseUpdate) {
+        setUpdate(buildGitHubReleaseUpdate(githubReleaseUpdate));
+        return;
+      }
+      const githubRepo = getForkGitHubReleaseRepo();
+      if (githubRepo) {
+        try {
+          const resolved = await checkGitHubReleaseUpdate({
+            currentVersion,
+            os: osType(),
+            arch: osArch(),
+            isAppImage: Boolean(appService?.isAppImage),
+            isPortable: Boolean(appService?.isPortableApp),
+            repo: githubRepo,
+            fetchFn: isTauriAppPlatform() ? tauriFetch : window.fetch.bind(window),
+          });
+          if (resolved) {
+            setUpdate(buildGitHubReleaseUpdate(resolved));
+          }
+        } catch (err) {
+          console.error('Failed to check GitHub release updates:', err);
+          setError(_('Failed to check for updates'));
+        }
+        return;
+      }
       if (nightlyUpdate) {
         setUpdate(buildNightlyUpdate(nightlyUpdate));
         return;
@@ -402,7 +480,7 @@ export const UpdaterContent = ({
       checkForUpdates();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appService?.hasUpdater, nightlyUpdate]);
+  }, [appService?.hasUpdater, nightlyUpdate, githubReleaseUpdate]);
 
   useEffect(() => {
     if (latestVersion) {
@@ -452,13 +530,17 @@ export const UpdaterContent = ({
     };
     const updateChangelogs = async (update: GenericUpdate) => {
       setNewVersion(update.version);
-      let changelogs = await fetchChangelogs(oldVersion || currentVersion);
-      if (changelogs.length === 0 && update.date && update.body) {
+      const isGitHubMode = Boolean(githubReleaseUpdate || getForkGitHubReleaseRepo());
+      let changelogs = isGitHubMode ? [] : await fetchChangelogs(oldVersion || currentVersion);
+      if (changelogs.length === 0 && (update.date || update.body)) {
+        const parsedNotes = isGitHubMode
+          ? parseGitHubReleaseNotes(update.body)
+          : parseNumberedList(update.body ?? '');
         changelogs = [
           {
             version: update.version,
-            date: new Date(update.date).toLocaleDateString(),
-            notes: parseNumberedList(update.body ?? ''),
+            date: update.date ? new Date(update.date).toLocaleDateString() : '',
+            notes: parsedNotes.length > 0 ? parsedNotes : [_('New release available on GitHub.')],
           },
         ];
       }
@@ -530,7 +612,8 @@ export const UpdaterContent = ({
         }
       });
       console.log('package installed');
-      if (!appService?.isAndroidApp && process.env.NODE_ENV === 'production') {
+      const isGitHubMode = Boolean(githubReleaseUpdate || getForkGitHubReleaseRepo());
+      if (!appService?.isAndroidApp && !isGitHubMode && process.env.NODE_ENV === 'production') {
         await relaunch();
       }
     } catch (error) {
@@ -649,15 +732,27 @@ export const UpdaterContent = ({
                       </Link>
                     )}
 
-                    {appService?.isAndroidApp && (
+                    {githubReleaseUpdate?.releaseUrl ? (
                       <Link
-                        href='https://play.google.com/store/apps/details?id=com.bilingify.readest'
+                        href={githubReleaseUpdate.releaseUrl}
                         target='_blank'
                         rel='noopener noreferrer'
-                        className='btn btn-primary btn-sm'
+                        className='btn btn-ghost btn-sm eink-bordered'
                       >
-                        {_('Check Update')}
+                        {_('View on GitHub')}
                       </Link>
+                    ) : (
+                      appService?.isAndroidApp &&
+                      !getForkGitHubReleaseRepo() && (
+                        <Link
+                          href='https://play.google.com/store/apps/details?id=com.bilingify.readest'
+                          target='_blank'
+                          rel='noopener noreferrer'
+                          className='btn btn-primary btn-sm'
+                        >
+                          {_('Check Update')}
+                        </Link>
+                      )
                     )}
                   </div>
                 ) : (
@@ -720,9 +815,10 @@ export const setUpdaterWindowVisible = (
   lastVersion?: string,
   checkUpdate = true,
   nightlyUpdate?: ResolvedNightlyUpdate,
+  githubReleaseUpdate?: ResolvedGitHubReleaseUpdate,
 ) => {
   const event = new CustomEvent('setDialogVisibility', {
-    detail: { visible, latestVersion, lastVersion, checkUpdate, nightlyUpdate },
+    detail: { visible, latestVersion, lastVersion, checkUpdate, nightlyUpdate, githubReleaseUpdate },
   });
   const dialog = document.getElementById('updater_window');
   if (dialog) dialog.dispatchEvent(event);
@@ -735,14 +831,25 @@ export const UpdaterWindow = () => {
   const [lastVersion, setLastVersion] = useState('');
   const [checkUpdate, setCheckUpdate] = useState(true);
   const [nightlyUpdate, setNightlyUpdate] = useState<ResolvedNightlyUpdate | undefined>(undefined);
+  const [githubReleaseUpdate, setGithubReleaseUpdate] = useState<
+    ResolvedGitHubReleaseUpdate | undefined
+  >(undefined);
   const [isOpen, setIsOpen] = useState(false);
 
   useEffect(() => {
     const handleCustomEvent = (event: CustomEvent) => {
-      const { visible, latestVersion, lastVersion, checkUpdate, nightlyUpdate } = event.detail;
+      const {
+        visible,
+        latestVersion,
+        lastVersion,
+        checkUpdate,
+        nightlyUpdate,
+        githubReleaseUpdate,
+      } = event.detail;
       setIsOpen(visible);
       setCheckUpdate(checkUpdate);
       setNightlyUpdate(nightlyUpdate);
+      setGithubReleaseUpdate(githubReleaseUpdate);
       if (latestVersion) {
         setLatestVersion(latestVersion);
       }
@@ -779,6 +886,7 @@ export const UpdaterWindow = () => {
           lastVersion={lastVersion ?? undefined}
           checkUpdate={checkUpdate}
           nightlyUpdate={nightlyUpdate}
+          githubReleaseUpdate={githubReleaseUpdate}
         />
       )}
     </Dialog>

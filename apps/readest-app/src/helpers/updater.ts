@@ -14,7 +14,11 @@ import {
   READEST_UPDATER_FILE,
   READEST_NIGHTLY_UPDATER_FILE,
 } from '@/services/constants';
-import { FORK_FLAGS } from '@/fork/branding';
+import { FORK_FLAGS, getForkGitHubReleaseRepo } from '@/fork/branding';
+import {
+  checkGitHubReleaseUpdate,
+  type ResolvedGitHubReleaseUpdate,
+} from '@/services/updater/githubReleaseUpdater';
 
 const LAST_CHECK_KEY = 'lastAppUpdateCheck';
 
@@ -145,6 +149,39 @@ export const checkForAppUpdates = async (
   isAutoCheck = true,
   updateChannel: 'stable' | 'nightly' = 'stable',
 ): Promise<boolean> => {
+  const githubRepo = getForkGitHubReleaseRepo();
+  if (githubRepo) {
+    const lastCheck = localStorage.getItem(LAST_CHECK_KEY);
+    const now = Date.now();
+    if (
+      isAutoCheck &&
+      lastCheck &&
+      now - parseInt(lastCheck, 10) < CHECK_UPDATE_INTERVAL_SEC * 1000
+    ) {
+      return false;
+    }
+    localStorage.setItem(LAST_CHECK_KEY, now.toString());
+    try {
+      const resolved: ResolvedGitHubReleaseUpdate | null = await checkGitHubReleaseUpdate({
+        currentVersion: getAppVersion(),
+        os: osType(),
+        arch: osArch(),
+        isAppImage: Boolean((window as { __READEST_IS_APPIMAGE?: boolean }).__READEST_IS_APPIMAGE),
+        isPortable: Boolean(process.env['NEXT_PUBLIC_PORTABLE_APP']),
+        repo: githubRepo,
+        fetchFn: isTauriAppPlatform() ? fetch : window.fetch.bind(window),
+      });
+      if (resolved) {
+        setUpdaterWindowVisible(true, resolved.version, getAppVersion(), true, undefined, resolved);
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.warn('GitHub release update check failed', err);
+      if (!isAutoCheck) throw err;
+      return false;
+    }
+  }
   if (FORK_FLAGS.disableOfficialUpdater || !READEST_UPDATER_FILE) {
     return false;
   }
