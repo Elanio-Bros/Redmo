@@ -105,7 +105,7 @@ const SelfHostedServerForm: React.FC<SelfHostedServerFormProps> = ({ onBack }) =
         <BoxedList>
           <SettingsSwitchRow
             label={_('Enable Self-Hosted Server')}
-            description={_('Off by default. No cloud server is contacted when disabled.')}
+            description={_('Connect to your own server for account login and synchronization')}
             checked={enabled}
             onChange={() => handleToggle(!enabled)}
           />
@@ -196,13 +196,11 @@ const SelfHostedServerForm: React.FC<SelfHostedServerFormProps> = ({ onBack }) =
       <Tips>
         <li>
           {_(
-            'This fork works 100% offline by default. You do not need an account to use WebDAV, S3, OPDS, Audiobookshelf, Local Dictionaries, or any local feature.',
+            'Enter the URL and public anonymous key of your self-hosted server to enable account login and server synchronization.',
           )}
         </li>
         <li>
-          {_(
-            'Only configure this if you run your own self-hosted Readest/Supabase stack. Official readest.com servers are never contacted.',
-          )}
+          {_('Leave disabled if you do not run a self-hosted server.')}
         </li>
       </Tips>
     </div>

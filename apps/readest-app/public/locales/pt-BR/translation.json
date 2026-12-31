@@ -3746,5 +3746,6 @@
   "Receive supported files locally while the app is open": "Receber arquivos suportados localmente enquanto o aplicativo estiver aberto",
   "Incoming files are added to your library after you accept each transfer request.": "Os arquivos recebidos são adicionados à sua biblioteca depois que você aceita cada transferência.",
   "All formats supported by the app are accepted; unsupported file types are declined automatically.": "Todos os formatos suportados pelo aplicativo são aceitos; outros tipos de arquivo são recusados automaticamente.",
-  "Sync your library, reading progress, highlights, bookshelves, and settings through a dedicated sync folder.": "Sincronize sua biblioteca, progresso de leitura, destaques, estantes e configurações usando uma pasta dedicada de sincronização."
+  "Sync your library, reading progress, highlights, bookshelves, and settings through a dedicated sync folder.": "Sincronize sua biblioteca, progresso de leitura, destaques, estantes e configurações usando uma pasta dedicada de sincronização.",
+  "Connect to your own server for account login and synchronization": "Conectar ao seu próprio servidor para login de conta e sincronização"
 }
