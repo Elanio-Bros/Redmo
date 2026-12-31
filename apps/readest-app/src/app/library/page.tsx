@@ -363,6 +363,10 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(SIDEBAR_MOBILE_PINNED_STORAGE_KEY) === '1';
   });
+  const [desktopSidebarPinned, setDesktopSidebarPinned] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem('readest-bookshelf-sidebar-desktop-pinned') !== '0';
+  });
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1';
@@ -395,6 +399,17 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       const next = !prev;
       if (typeof window !== 'undefined') {
         window.localStorage.setItem(SIDEBAR_MOBILE_PINNED_STORAGE_KEY, next ? '1' : '0');
+      }
+      return next;
+    });
+    setMobileSidebarOpen(false);
+  }, []);
+
+  const handleToggleDesktopSidebarPin = useCallback(() => {
+    setDesktopSidebarPinned((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('readest-bookshelf-sidebar-desktop-pinned', next ? '1' : '0');
       }
       return next;
     });
@@ -2439,6 +2454,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           onCloseMobile={() => setMobileSidebarOpen(false)}
           mobilePinned={mobileSidebarPinned}
           onToggleMobilePinned={handleToggleMobileSidebarPin}
+          desktopPinned={desktopSidebarPinned}
+          onToggleDesktopPinned={handleToggleDesktopSidebarPin}
           collapsed={sidebarCollapsed}
           onToggleCollapse={handleToggleSidebarCollapse}
           notesCount={notesCount}
@@ -2480,7 +2497,9 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               onSearchQueryChange={handleSearchQueryChange}
               onSearchQueryApply={handleSearchQueryApply}
               onSearchTargetChange={handleSearchTargetChange}
-              onOpenSidebar={mobileSidebarPinned ? undefined : () => setMobileSidebarOpen(true)}
+              onOpenSidebar={() => setMobileSidebarOpen(true)}
+              showSidebarButtonOnDesktop={!desktopSidebarPinned}
+              hideSidebarButtonOnMobile={mobileSidebarPinned}
               activeTab={activeTab}
               onToggleNotesTab={() => handleSelectTab(activeTab === 'notes' ? 'books' : 'notes')}
             />

@@ -84,6 +84,8 @@ export interface BookshelfSidebarProps {
   onCloseMobile: () => void;
   mobilePinned?: boolean;
   onToggleMobilePinned?: () => void;
+  desktopPinned?: boolean;
+  onToggleDesktopPinned?: () => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
   notesCount?: number | null;
@@ -117,6 +119,8 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
   onCloseMobile,
   mobilePinned: controlledMobilePinned,
   onToggleMobilePinned,
+  desktopPinned = true,
+  onToggleDesktopPinned,
   collapsed,
   onToggleCollapse,
   notesCount,
@@ -477,7 +481,15 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
             <div className='flex items-center gap-0.5'>
               <button
                 type='button'
-                onClick={toggleMobilePinned}
+                onClick={() => {
+                  const isDesktopViewport =
+                    typeof window !== 'undefined' && window.innerWidth >= 768;
+                  if (mobileMode === 'mobile-drawer' && isDesktopViewport && onToggleDesktopPinned) {
+                    onToggleDesktopPinned();
+                  } else {
+                    toggleMobilePinned();
+                  }
+                }}
                 aria-label={mobilePinned ? _('Unpin sidebar') : _('Pin sidebar')}
                 title={mobilePinned ? _('Unpin sidebar') : _('Pin sidebar')}
                 className={clsx(
@@ -515,19 +527,39 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
             </div>
           )
         ) : (
-          <button
-            type='button'
-            onClick={onToggleCollapse}
-            aria-label={isCompact ? _('Expand sidebar') : _('Collapse sidebar')}
-            title={isCompact ? _('Expand sidebar') : _('Collapse sidebar')}
-            className='btn btn-ghost btn-circle flex h-8 min-h-8 w-8 items-center justify-center p-0'
-          >
-            {isCompact ? (
-              <MdChevronRight aria-hidden='true' className='h-5 w-5 rtl:-scale-x-100' />
-            ) : (
-              <MdChevronLeft aria-hidden='true' className='h-5 w-5 rtl:-scale-x-100' />
+          <div className='flex items-center gap-0.5'>
+            {!isCompact && onToggleDesktopPinned && (
+              <button
+                type='button'
+                onClick={onToggleDesktopPinned}
+                aria-label={desktopPinned ? _('Unpin sidebar') : _('Pin sidebar')}
+                title={desktopPinned ? _('Unpin sidebar') : _('Pin sidebar')}
+                className={clsx(
+                  'btn btn-ghost btn-circle flex h-8 min-h-8 w-8 items-center justify-center p-0',
+                  desktopPinned && 'text-primary',
+                )}
+              >
+                {desktopPinned ? (
+                  <MdPushPin aria-hidden='true' className='h-4 w-4' />
+                ) : (
+                  <MdOutlinePushPin aria-hidden='true' className='h-4 w-4' />
+                )}
+              </button>
             )}
-          </button>
+            <button
+              type='button'
+              onClick={onToggleCollapse}
+              aria-label={isCompact ? _('Expand sidebar') : _('Collapse sidebar')}
+              title={isCompact ? _('Expand sidebar') : _('Collapse sidebar')}
+              className='btn btn-ghost btn-circle flex h-8 min-h-8 w-8 items-center justify-center p-0'
+            >
+              {isCompact ? (
+                <MdChevronRight aria-hidden='true' className='h-5 w-5 rtl:-scale-x-100' />
+              ) : (
+                <MdChevronLeft aria-hidden='true' className='h-5 w-5 rtl:-scale-x-100' />
+              )}
+            </button>
+          </div>
         )}
       </div>
 
@@ -688,42 +720,44 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
 
   return (
     <>
-      {/* Desktop & Tablet persistent collapsible sidebar (md and up) */}
-      <aside
-        aria-label={_('Bookshelves')}
-        className={clsx(
-          'bg-base-100/70 eink:bg-base-100 border-base-300/70 eink-bordered relative hidden shrink-0 border-e md:flex md:flex-col',
-          !isResizing && 'not-eink:transition-[width] duration-200',
-          collapsed && 'w-14',
-        )}
-        style={{
-          width: collapsed ? undefined : `${sidebarWidthPx}px`,
-          paddingTop: topPadding,
-          paddingBottom: bottomPadding,
-          paddingInlineStart: startInset ? `${startInset}px` : undefined,
-        }}
-      >
-        {renderSidebarContent(collapsed, 'desktop')}
-        {!collapsed && (
-          <div
-            role='slider'
-            tabIndex={0}
-            aria-label={_('Resize Sidebar')}
-            aria-orientation='horizontal'
-            aria-valuemin={MIN_SHELF_SIDEBAR_PX}
-            aria-valuemax={MAX_SHELF_SIDEBAR_PX}
-            aria-valuenow={sidebarWidthPx}
-            onMouseDown={startResize}
-            onTouchStart={startResize}
-            className={clsx(
-              'group absolute top-0 z-20 flex h-full w-3 cursor-col-resize touch-none items-center justify-center bg-transparent',
-              isRtl ? '-left-1.5' : '-right-1.5',
-            )}
-          >
-            <div className='bg-base-content/20 group-hover:bg-primary/60 group-active:bg-primary h-10 w-1 rounded-full transition-colors' />
-          </div>
-        )}
-      </aside>
+      {/* Desktop & Tablet persistent collapsible sidebar (md and up, when pinned) */}
+      {desktopPinned && (
+        <aside
+          aria-label={_('Bookshelves')}
+          className={clsx(
+            'bg-base-100/70 eink:bg-base-100 border-base-300/70 eink-bordered relative hidden shrink-0 border-e md:flex md:flex-col',
+            !isResizing && 'not-eink:transition-[width] duration-200',
+            collapsed && 'w-14',
+          )}
+          style={{
+            width: collapsed ? undefined : `${sidebarWidthPx}px`,
+            paddingTop: topPadding,
+            paddingBottom: bottomPadding,
+            paddingInlineStart: startInset ? `${startInset}px` : undefined,
+          }}
+        >
+          {renderSidebarContent(collapsed, 'desktop')}
+          {!collapsed && (
+            <div
+              role='slider'
+              tabIndex={0}
+              aria-label={_('Resize Sidebar')}
+              aria-orientation='horizontal'
+              aria-valuemin={MIN_SHELF_SIDEBAR_PX}
+              aria-valuemax={MAX_SHELF_SIDEBAR_PX}
+              aria-valuenow={sidebarWidthPx}
+              onMouseDown={startResize}
+              onTouchStart={startResize}
+              className={clsx(
+                'group absolute top-0 z-20 flex h-full w-3 cursor-col-resize touch-none items-center justify-center bg-transparent',
+                isRtl ? '-left-1.5' : '-right-1.5',
+              )}
+            >
+              <div className='bg-base-content/20 group-hover:bg-primary/60 group-active:bg-primary h-10 w-1 rounded-full transition-colors' />
+            </div>
+          )}
+        </aside>
+      )}
 
       {/* Mobile pinned sidebar (< md): stays docked beside books at chosen width (down to icon-only 56px) */}
       {mobilePinned && (
@@ -761,10 +795,17 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
         </aside>
       )}
 
-      {/* Mobile slide-over drawer (< md, when not pinned) */}
-      {!mobilePinned && mobileOpen && (
+      {/* Slide-over drawer (mobile when !mobilePinned, or desktop when !desktopPinned) */}
+      {mobileOpen && (!mobilePinned || !desktopPinned) && (
         <div
-          className='fixed inset-0 z-50 flex md:hidden'
+          className={clsx(
+            'fixed inset-0 z-50',
+            mobilePinned && !desktopPinned
+              ? 'hidden md:flex'
+              : !mobilePinned && desktopPinned
+                ? 'flex md:hidden'
+                : 'flex',
+          )}
           role='dialog'
           aria-modal='true'
           aria-label={_('Bookshelves')}

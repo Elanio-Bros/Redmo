@@ -56,6 +56,8 @@ interface LibraryHeaderProps {
   onSearchQueryApply?: (query: string) => void;
   onSearchTargetChange: (target: LibrarySearchTarget) => void;
   onOpenSidebar?: () => void;
+  showSidebarButtonOnDesktop?: boolean;
+  hideSidebarButtonOnMobile?: boolean;
   activeTab?: 'books' | 'notes';
   onToggleNotesTab?: () => void;
 }
@@ -82,6 +84,8 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   onSearchQueryApply = onSearchQueryChange,
   onSearchTargetChange,
   onOpenSidebar,
+  showSidebarButtonOnDesktop = false,
+  hideSidebarButtonOnMobile = false,
   activeTab = 'books',
   onToggleNotesTab,
 }) => {
@@ -190,13 +194,20 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
       }}
     >
       <div className='flex w-full items-center justify-between space-x-3 max-[361px]:space-x-2 sm:space-x-8'>
-        {onOpenSidebar && (
+        {onOpenSidebar && (!hideSidebarButtonOnMobile || showSidebarButtonOnDesktop) && (
           <button
             type='button'
             onClick={onOpenSidebar}
             aria-label={_('Open bookshelves sidebar')}
             title={_('Bookshelves')}
-            className='exclude-title-bar-mousedown btn btn-ghost btn-circle ms-2 flex h-11 min-h-11 w-11 shrink-0 items-center justify-center p-0 md:hidden'
+            className={clsx(
+              'exclude-title-bar-mousedown btn btn-ghost btn-circle ms-2 h-11 min-h-11 w-11 shrink-0 items-center justify-center p-0',
+              hideSidebarButtonOnMobile && showSidebarButtonOnDesktop
+                ? 'hidden md:flex'
+                : !hideSidebarButtonOnMobile && showSidebarButtonOnDesktop
+                  ? 'flex'
+                  : 'flex md:hidden',
+            )}
           >
             <MdViewSidebar aria-hidden='true' className='h-5 w-5 rtl:-scale-x-100' />
           </button>
@@ -205,7 +216,13 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           ref={searchRef}
           className={clsx(
             'exclude-title-bar-mousedown relative flex w-full items-center',
-            onOpenSidebar ? 'ps-0 md:ps-4' : 'ps-4',
+            onOpenSidebar && !hideSidebarButtonOnMobile
+              ? showSidebarButtonOnDesktop
+                ? 'ps-0'
+                : 'ps-0 md:ps-4'
+              : showSidebarButtonOnDesktop
+                ? 'ps-4 md:ps-0'
+                : 'ps-4',
           )}
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) setHistoryOpen(false);
