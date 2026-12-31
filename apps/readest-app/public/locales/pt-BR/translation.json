@@ -3703,5 +3703,21 @@
   "Left to Right (Comic)": "Esq. → Dir. (HQ)",
   "Right to Left (Manga)": "Dir. → Esq. (Mangá)",
   "Trim Margins": "Recortar margens",
-  "Lock Horizontal Pan": "Travar arrasto lateral"
+  "Lock Horizontal Pan": "Travar arrasto lateral",
+  "Page Layout": "Layout da página",
+  "Free Zoom Pan": "Mover livre com zoom (sem virar na borda)",
+  "Reset Zoom on Page Turn": "Resetar zoom ao trocar de página",
+  "Pure Black Background (OLED)": "Fundo preto puro (OLED)",
+  "Tap Zones": "Zonas de toque",
+  "Enable Custom Tap Zones": "Ativar zonas de toque personalizadas",
+  "Presets": "Predefinições",
+  "Classic (L / C / R)": "Clássico (Esq / Centro / Dir)",
+  "One-Hand (Right)": "Uma mão (Direita)",
+  "Manga (RTL)": "Mangá (Dir → Esq)",
+  "Vertical (Top / Bottom)": "Vertical (Cima / Baixo)",
+  "Tap any cell to change its action. Applies to EPUB, PDF, Comics, and all formats.": "Toque em qualquer célula para mudar a ação. Vale para EPUB, PDF, HQs e todos os formatos.",
+  "Prev Page": "Página ant.",
+  "Menu": "Menu",
+  "Scrolled": "Rolagem contínua",
+  "Crop PDF": "Recortar PDF"
 }

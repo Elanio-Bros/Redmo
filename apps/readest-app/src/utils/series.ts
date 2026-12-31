@@ -113,12 +113,46 @@ export const releaseOf = (book: Book, library: Book[]): Book[] => {
   return release;
 };
 
+/**
+ * Extracts a normalized series prefix + numeric issue index from a comic's
+ * filename or title (e.g. `Xeque-Mate #024.cbr` -> `{ prefix: "xeque-mate", num: 24 }`).
+ * Used as a fallback when a comic archive has no `ComicInfo.xml` series tag.
+ */
+const parseComicFilenameIssue = (book: Book): { prefix: string; num: number } | null => {
+  if (!isComicFormat(book.format)) return null;
+  const raw = (book.originalFilename || book.title || '').replace(/\.(cbz|cbr|cb7|cbt)$/i, '').trim();
+  if (!raw) return null;
+  const match = /^(.*?)(?:[\s._-]+(?:#|v|vol\.?|ch\.?|cap\.?|ed\.?|issue\s*)?|\s*#)(\d+(?:\.\d+)?)(?:\s*(?:\([^)]*\)|\[[^\]]*\]))*$/i.exec(
+    raw,
+  );
+  if (!match) return null;
+  const prefix = match[1]!
+    .replace(/[\s._-]+$/g, '')
+    .toLowerCase()
+    .trim();
+  const num = Number(match[2]);
+  if (!prefix || !Number.isFinite(num)) return null;
+  return { prefix, num };
+};
+
 /** The book that follows `book` in its series, whether or not it was read before. */
 export const nextInSeries = (book: Book, library: Book[]): Book | undefined => {
-  if (!isNumbered(book)) return;
-  const release = releaseOf(book, library);
-  const next = release[release.indexOf(book) + 1];
-  return next && isNumbered(next) ? next : undefined;
+  if (isNumbered(book)) {
+    const release = releaseOf(book, library);
+    const next = release[release.indexOf(book) + 1];
+    if (next && isNumbered(next)) return next;
+  }
+  const parsed = parseComicFilenameIssue(book);
+  if (!parsed) return undefined;
+  const siblings = library
+    .filter((other) => !other.deletedAt && other.hash !== book.hash)
+    .map((other) => ({ book: other, parsed: parseComicFilenameIssue(other) }))
+    .filter(
+      (item): item is { book: Book; parsed: { prefix: string; num: number } } =>
+        !!item.parsed && item.parsed.prefix === parsed.prefix && item.parsed.num > parsed.num,
+    )
+    .sort((a, b) => a.parsed.num - b.parsed.num);
+  return siblings[0]?.book;
 };
 
 /**

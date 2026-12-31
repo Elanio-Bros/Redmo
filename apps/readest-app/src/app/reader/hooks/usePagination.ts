@@ -20,6 +20,7 @@ import { getReadingRulerMoveDirection } from '../utils/readingRuler';
 import { isPageOverflowing, panelRenderers } from '../utils/pageOverflow';
 import { isTurnTaken } from '../utils/readerTurn';
 import { isDragPastPanEdge } from '../utils/turnGestureArena';
+import { resolveTapZoneAction, type TapZoneAction } from '@/utils/tapZones';
 import { hasReaderControlsOverlay, subscribeReaderOverlays } from '../utils/readerOverlay';
 import { useTouchInterceptor } from './useTouchInterceptor';
 
@@ -428,6 +429,49 @@ export const usePagination = (
       });
     };
 
+    const runTapZoneAction = (action: TapZoneAction, viewSettings: ViewSettings) => {
+      if (action === 'none') return;
+      if (action === 'toggle-menu') {
+        if (viewRef.current && isTurnTaken(viewRef.current, false)) return;
+        setHoveredBookKey(hoveredBookKey ? null : bookKey);
+        return;
+      }
+      if (action === 'toggle-bookmark') {
+        eventDispatcher.dispatch('toggle-bookmark', { bookKey });
+        return;
+      }
+      if (action === 'toggle-tts') {
+        eventDispatcher.dispatch('toggle-tts', { bookKey });
+        return;
+      }
+      if (hoveredBookKey) {
+        setHoveredBookKey(null);
+        return;
+      }
+      const forward = action === 'next-page';
+      const side: PaginationSide = viewSettings.rtl
+        ? forward
+          ? 'left'
+          : 'right'
+        : forward
+          ? 'right'
+          : 'left';
+      if (viewSettings.readingRulerEnabled && dispatchReadingRulerMove(side)) {
+        return;
+      }
+      const view = viewRef.current;
+      if (
+        bookData.isFixedLayout &&
+        view &&
+        viewSettings.resetZoomOnPageTurn !== false &&
+        viewSettings.zoomLevel > 100 &&
+        !(forward ? view.renderer.atEnd : view.renderer.atStart)
+      ) {
+        setFixedLayoutZoom(bookKey, view, 100);
+      }
+      viewPagination(viewRef.current, viewSettings, side, 'page', undefined, true);
+    };
+
     if (msg instanceof MessageEvent) {
       if (msg.data && msg.data.bookKey === bookKey) {
         const viewSettings = getViewSettings(bookKey)!;
@@ -456,6 +500,17 @@ export const usePagination = (
               windowY: msg.data.windowY,
             });
             if (!consumed) {
+              const clientY: number =
+                typeof msg.data.windowY === 'number'
+                  ? msg.data.windowY
+                  : viewRect.top + viewRect.height / 2;
+              const customAction = !viewSettings.disableClick
+                ? resolveTapZoneAction(viewSettings.tapZones, clientX, clientY, viewRect)
+                : null;
+              if (customAction) {
+                runTapZoneAction(customAction, viewSettings);
+                return;
+              }
               if (viewSettings.disableClick || isCenterZone(clientX, zoneStartX, zoneWidth)) {
                 if (viewRef.current && isTurnTaken(viewRef.current, false)) return;
                 // A page-filling image/table leaves nowhere else to tap for
@@ -492,8 +547,30 @@ export const usePagination = (
                 return;
               }
 
+              const view = viewRef.current;
+              const forward = viewSettings.rtl ? side === 'left' : side === 'right' || side === 'down';
+              if (
+                bookData.isFixedLayout &&
+                view &&
+                viewSettings.resetZoomOnPageTurn !== false &&
+                viewSettings.zoomLevel > 100 &&
+                !(forward ? view.renderer.atEnd : view.renderer.atStart)
+              ) {
+                setFixedLayoutZoom(bookKey, view, 100);
+              }
               viewPagination(viewRef.current, viewSettings, side, 'page', undefined, true);
             }
+          }
+        } else if (msg.data.type === 'iframe-double-click') {
+          const view = viewRef.current;
+          if (
+            bookData.isFixedLayout &&
+            view &&
+            !viewSettings.disableDoubleClick &&
+            !viewSettings.webtoonMode
+          ) {
+            const nextZoom = (viewSettings.zoomLevel ?? 100) <= 105 ? 200 : 100;
+            setFixedLayoutZoom(bookKey, view, nextZoom);
           }
         } else if (msg.data.type === 'iframe-wheel' && !viewSettings.scrolled) {
           // The wheel event is handled by the iframe itself in scrolled mode.
@@ -598,6 +675,13 @@ export const usePagination = (
       const viewSettings = getViewSettings(bookKey);
       const viewRect = containerRef.current?.getBoundingClientRect();
       if (!viewSettings || !viewRect) return;
+      const customAction = !viewSettings.disableClick
+        ? resolveTapZoneAction(viewSettings.tapZones, clientX, msg.clientY, viewRect)
+        : null;
+      if (customAction) {
+        runTapZoneAction(customAction, viewSettings);
+        return;
+      }
       const { zoneStartX, zoneCenterX, zoneWidth } = getClickZone(clientX, viewRect, 1);
       if (viewSettings.disableClick || isCenterZone(clientX, zoneStartX, zoneWidth)) {
         if (viewRef.current && isTurnTaken(viewRef.current, false)) return;
@@ -863,18 +947,23 @@ export const usePagination = (
       if (viewSettings?.disableSwipe) return false;
 
       const { deltaX, deltaY, deltaT } = detail;
-      // A zoomed page pans under a drag, unless it is pulled past its edge.
+      // A zoomed page pans under a drag; when free zoom pan is enabled it never turns at the edge.
       const panning = isPanningView(viewRef.current, viewSettings);
       if (panning) {
+        if (viewSettings?.disableZoomEdgeTurn) return false;
         if (startPanX === undefined || !isDragPastPanEdge(startPanX, deltaX)) return false;
       }
       const vx = Math.abs(deltaX / (deltaT || 1));
       if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 30 && vx > 0.2) {
-        // Like Photos, the page turned to opens at 100% zoom. A swipe at the
-        // book's first or last page turns nowhere and keeps the zoom.
+        // Reset zoom to 100% on page turn when `resetZoomOnPageTurn` is enabled (default true).
         const view = viewRef.current;
         const forward = viewSettings?.rtl ? deltaX > 0 : deltaX < 0;
-        if (panning && view && !(forward ? view.renderer.atEnd : view.renderer.atStart)) {
+        if (
+          panning &&
+          view &&
+          viewSettings?.resetZoomOnPageTurn !== false &&
+          !(forward ? view.renderer.atEnd : view.renderer.atStart)
+        ) {
           setFixedLayoutZoom(bookKey, view, 100);
         }
         viewPagination(viewRef.current, viewSettings, deltaX > 0 ? 'left' : 'right');

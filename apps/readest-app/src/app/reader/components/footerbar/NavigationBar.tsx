@@ -83,7 +83,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
       />
       {hasFontPanel && (
         <Button
-          label={isComic ? _('Comic Layout') : _('Font & Layout')}
+          label={isComic ? _('Page Layout') : _('Font & Layout')}
           icon={
             isComic ? (
               <ComicLayoutIcon

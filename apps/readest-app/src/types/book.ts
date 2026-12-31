@@ -6,6 +6,7 @@ import { TTSHighlightGranularity } from '@/services/tts/types';
 import { TTSMediaMetadataMode } from '@/services/tts/types';
 import { TTSPlayerStyle } from '@/services/tts/types';
 import type { AnnotationLinkType } from '@/utils/deeplink';
+import type { TapZonesConfig } from '@/utils/tapZones';
 import { AnnotationToolbarItem, AnnotationToolType } from './annotator';
 
 export type BookFormat =
@@ -326,6 +327,14 @@ export interface BookLayout {
   /* Fixed-layout only: freeze the horizontal pan offset of a zoomed page so it
      can't drift sideways out of alignment while scrolling (#5976). */
   lockHorizontalPan: boolean;
+  /* Fixed-layout (Comics & PDF): prevent edge-dragging a zoomed page from turning pages. */
+  disableZoomEdgeTurn?: boolean;
+  /* Fixed-layout (Comics & PDF): reset zoom to 100% when turning pages (default true). */
+  resetZoomOnPageTurn?: boolean;
+  /* Comics only: use pure OLED black (#000000) background around pages. */
+  comicPureBlackBackground?: boolean;
+  /* All formats: optional Moon+ Reader style 3x3 configurable tap zones. */
+  tapZones?: TapZonesConfig;
   noContinuousScroll: boolean;
   disableClick: boolean;
   disableSwipe: boolean;

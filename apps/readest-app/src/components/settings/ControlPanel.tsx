@@ -35,6 +35,7 @@ import { canShareText } from '@/utils/share';
 import { useEinkRefreshSupported } from '@/hooks/useEinkRefreshSupported';
 import KeyboardShortcutsSettings from './KeyboardShortcutsSettings';
 import CoverScreenSettings from './CoverScreenSettings';
+import TapZonesSettings from './TapZonesSettings';
 
 // Mirrors `TraySettings` in src-tauri/src/windows/tray.rs.
 type TraySettings = {
@@ -91,6 +92,13 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   );
   const [showToolbarCustomizer, setShowToolbarCustomizer] = useState(false);
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
+  const [showTapZones, setShowTapZones] = useState(false);
+  const [disableZoomEdgeTurn, setDisableZoomEdgeTurn] = useState(
+    viewSettings.disableZoomEdgeTurn ?? true,
+  );
+  const [resetZoomOnPageTurn, setResetZoomOnPageTurn] = useState(
+    viewSettings.resetZoomOnPageTurn ?? true,
+  );
   const [animated, setAnimated] = useState(viewSettings.animated);
   const [pageTurnStyle, setPageTurnStyle] = useState(viewSettings.pageTurnStyle || 'push');
   const [isEink, setIsEink] = useState(viewSettings.isEink);
@@ -632,6 +640,10 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
     return <KeyboardShortcutsSettings onBack={() => setShowKeyboardShortcuts(false)} />;
   }
 
+  if (showTapZones) {
+    return <TapZonesSettings bookKey={bookKey} onBack={() => setShowTapZones(false)} />;
+  }
+
   return (
     <div className='my-4 w-full space-y-6'>
       <BoxedList title={_('Scroll')} data-setting-id='settings.control.scrolledMode'>
@@ -699,6 +711,29 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
           checked={isDisableDoubleClick}
           onChange={() => setIsDisableDoubleClick(!isDisableDoubleClick)}
           data-setting-id='settings.control.disableDoubleClick'
+        />
+        <NavigationRow
+          title={_('Tap Zones')}
+          status={viewSettings.tapZones?.enabled ? _('Custom') : _('Default')}
+          onClick={() => setShowTapZones(true)}
+        />
+        <SettingsSwitchRow
+          label={_('Free Zoom Pan')}
+          checked={disableZoomEdgeTurn}
+          onChange={() => {
+            const next = !disableZoomEdgeTurn;
+            setDisableZoomEdgeTurn(next);
+            void saveViewSettings(envConfig, bookKey, 'disableZoomEdgeTurn', next, true, true);
+          }}
+        />
+        <SettingsSwitchRow
+          label={_('Reset Zoom on Page Turn')}
+          checked={resetZoomOnPageTurn}
+          onChange={() => {
+            const next = !resetZoomOnPageTurn;
+            setResetZoomOnPageTurn(next);
+            void saveViewSettings(envConfig, bookKey, 'resetZoomOnPageTurn', next, true, true);
+          }}
         />
         {bookData && (
           <SettingsRow

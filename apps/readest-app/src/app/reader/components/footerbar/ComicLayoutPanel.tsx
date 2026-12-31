@@ -1,16 +1,19 @@
 import clsx from 'clsx';
 import React, { useCallback } from 'react';
+import { MdCrop } from 'react-icons/md';
 import { PiGear } from 'react-icons/pi';
 import { useEnv } from '@/context/EnvContext';
 import { useReaderStore } from '@/store/readerStore';
 import { useBookData } from '@/store/bookDataStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useTranslation } from '@/hooks/useTranslation';
+import { isComicFormat } from '@/types/book';
 import { saveViewSettings } from '@/helpers/settings';
 import { getStyles } from '@/utils/style';
 import { getScrollGapAttr } from '@/utils/webtoon';
 import { getCurrentRendererLayout } from '@/hooks/useDuoPose';
 import { applyPageTurnAttributes } from '@/app/reader/hooks/useCapturedTurn';
+import { eventDispatcher } from '@/utils/event';
 import { ANDROID_BOTTOM_INSET, getPanelMaxHeight } from './utils';
 
 interface ComicLayoutPanelProps {
@@ -21,7 +24,7 @@ interface ComicLayoutPanelProps {
   insetStyle?: React.CSSProperties;
 }
 
-type ComicReadingMode = 'paginated' | 'webtoon' | 'panel';
+type FixedReadingMode = 'paginated' | 'scrolled' | 'webtoon' | 'panel';
 
 export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
   bookKey,
@@ -59,37 +62,51 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
 
   if (!viewSettings) return null;
 
-  const isWebtoon = !!viewSettings.webtoonMode;
-  const isPanelView = !!viewSettings.panelView;
-  const activeMode: ComicReadingMode = isPanelView
+  const isComic = isComicFormat(bookData?.book?.format);
+  const isPdf = bookData?.book?.format === 'PDF';
+  const trimKey = isPdf ? 'trimPDFMargins' : 'trimComicMargins';
+
+  const isWebtoon = isComic && !!viewSettings.webtoonMode;
+  const isPanelView = isComic && !!viewSettings.panelView;
+  const isScrolled = !!viewSettings.scrolled;
+  const activeMode: FixedReadingMode = isPanelView
     ? 'panel'
     : isWebtoon
       ? 'webtoon'
-      : 'paginated';
+      : isScrolled
+        ? 'scrolled'
+        : 'paginated';
   const isRtl = bookData?.bookDoc?.dir === 'rtl' || viewSettings.writingMode === 'horizontal-rl';
   const zoomMode = viewSettings.zoomMode ?? 'fit-page';
-  const trimMargins = !!viewSettings.trimComicMargins;
+  const trimMargins = isPdf ? !!viewSettings.trimPDFMargins : !!viewSettings.trimComicMargins;
   const splitWidePages = !!viewSettings.splitWidePages;
   const lockHorizontalPan = !!viewSettings.lockHorizontalPan;
+  const disableZoomEdgeTurn = viewSettings.disableZoomEdgeTurn ?? true;
+  const resetZoomOnPageTurn = viewSettings.resetZoomOnPageTurn ?? true;
+  const comicPureBlack = !!viewSettings.comicPureBlackBackground;
 
-  const applyReadingMode = (mode: ComicReadingMode) => {
+  const applyReadingMode = (mode: FixedReadingMode) => {
     const view = getView(bookKey);
-    const nextScrolled = mode === 'webtoon';
+    const nextScrolled = mode === 'webtoon' || mode === 'scrolled';
     const nextWebtoon = mode === 'webtoon';
     const nextPanelView = mode === 'panel';
 
     viewSettings.scrolled = nextScrolled;
     viewSettings.webtoonMode = nextWebtoon;
     viewSettings.panelView = nextPanelView;
-    if (nextWebtoon) {
+    if (nextScrolled) {
       viewSettings.scrolledDirection = 'vertical';
+    }
+    if (nextWebtoon) {
       viewSettings.zoomLevel = 100;
     }
 
     if (view) {
       view.renderer.setAttribute('flow', nextScrolled ? 'scrolled' : 'paginated');
-      if (nextWebtoon) {
+      if (nextScrolled) {
         view.renderer.setAttribute('scroll-direction', 'vertical');
+      }
+      if (nextWebtoon) {
         view.renderer.setAttribute('scale-factor', 100);
       }
       view.renderer.setAttribute('scroll-gap', getScrollGapAttr(nextWebtoon));
@@ -103,10 +120,14 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
 
     setViewSettings(bookKey, { ...viewSettings });
     void saveViewSettings(envConfig, bookKey, 'scrolled', nextScrolled, false, false);
-    void saveViewSettings(envConfig, bookKey, 'webtoonMode', nextWebtoon, false, false);
-    void saveViewSettings(envConfig, bookKey, 'panelView', nextPanelView, false, false);
-    if (nextWebtoon) {
+    if (isComic) {
+      void saveViewSettings(envConfig, bookKey, 'webtoonMode', nextWebtoon, false, false);
+      void saveViewSettings(envConfig, bookKey, 'panelView', nextPanelView, false, false);
+    }
+    if (nextScrolled) {
       void saveViewSettings(envConfig, bookKey, 'scrolledDirection', 'vertical', true, false);
+    }
+    if (nextWebtoon) {
       void saveViewSettings(envConfig, bookKey, 'zoomLevel', 100, true, false);
     }
   };
@@ -137,9 +158,9 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
 
   const toggleTrimMargins = () => {
     const next = !trimMargins;
-    viewSettings.trimComicMargins = next;
+    viewSettings[trimKey] = next;
     setViewSettings(bookKey, { ...viewSettings });
-    void saveViewSettings(envConfig, bookKey, 'trimComicMargins', next, false, false);
+    void saveViewSettings(envConfig, bookKey, trimKey, next, false, false);
   };
 
   const toggleSplitWidePages = () => {
@@ -155,6 +176,32 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
     getView(bookKey)?.renderer.toggleAttribute('lock-pan-x', next);
     setViewSettings(bookKey, { ...viewSettings });
     void saveViewSettings(envConfig, bookKey, 'lockHorizontalPan', next, true, false);
+  };
+
+  const toggleDisableZoomEdgeTurn = () => {
+    const next = !disableZoomEdgeTurn;
+    viewSettings.disableZoomEdgeTurn = next;
+    setViewSettings(bookKey, { ...viewSettings });
+    void saveViewSettings(envConfig, bookKey, 'disableZoomEdgeTurn', next, true, false);
+  };
+
+  const toggleResetZoomOnPageTurn = () => {
+    const next = !resetZoomOnPageTurn;
+    viewSettings.resetZoomOnPageTurn = next;
+    setViewSettings(bookKey, { ...viewSettings });
+    void saveViewSettings(envConfig, bookKey, 'resetZoomOnPageTurn', next, true, false);
+  };
+
+  const toggleComicPureBlack = () => {
+    const next = !comicPureBlack;
+    viewSettings.comicPureBlackBackground = next;
+    setViewSettings(bookKey, { ...viewSettings });
+    void saveViewSettings(envConfig, bookKey, 'comicPureBlackBackground', next, true, false);
+  };
+
+  const openPdfCrop = () => {
+    setHoveredBookKey('');
+    eventDispatcher.dispatch('open-pdf-crop', { bookKey });
   };
 
   const bottom = appService?.isAndroidApp ? `calc(${ANDROID_BOTTOM_INSET} + 64px)` : bottomOffset;
@@ -196,43 +243,57 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
           >
             {_('Paged')}
           </button>
-          <button
-            type='button'
-            className={segBtn(activeMode === 'webtoon')}
-            onClick={() => applyReadingMode('webtoon')}
-          >
-            {_('Webtoon')}
-          </button>
-          <button
-            type='button'
-            className={segBtn(activeMode === 'panel')}
-            onClick={() => applyReadingMode('panel')}
-          >
-            {_('Panel View')}
-          </button>
+          {isComic ? (
+            <>
+              <button
+                type='button'
+                className={segBtn(activeMode === 'webtoon')}
+                onClick={() => applyReadingMode('webtoon')}
+              >
+                {_('Webtoon')}
+              </button>
+              <button
+                type='button'
+                className={segBtn(activeMode === 'panel')}
+                onClick={() => applyReadingMode('panel')}
+              >
+                {_('Panel View')}
+              </button>
+            </>
+          ) : (
+            <button
+              type='button'
+              className={segBtn(activeMode === 'scrolled')}
+              onClick={() => applyReadingMode('scrolled')}
+            >
+              {_('Scrolled')}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Reading Direction */}
-      <div className='flex flex-col gap-1.5'>
-        <span className='text-base-content/70 text-xs font-medium'>{_('Reading Direction')}</span>
-        <div className='flex gap-1.5'>
-          <button
-            type='button'
-            className={segBtn(!isRtl)}
-            onClick={() => applyDirection(false)}
-          >
-            {_('Left to Right (Comic)')}
-          </button>
-          <button
-            type='button'
-            className={segBtn(isRtl)}
-            onClick={() => applyDirection(true)}
-          >
-            {_('Right to Left (Manga)')}
-          </button>
+      {/* Reading Direction (Comics only) */}
+      {isComic && (
+        <div className='flex flex-col gap-1.5'>
+          <span className='text-base-content/70 text-xs font-medium'>{_('Reading Direction')}</span>
+          <div className='flex gap-1.5'>
+            <button
+              type='button'
+              className={segBtn(!isRtl)}
+              onClick={() => applyDirection(false)}
+            >
+              {_('Left to Right (Comic)')}
+            </button>
+            <button
+              type='button'
+              className={segBtn(isRtl)}
+              onClick={() => applyDirection(true)}
+            >
+              {_('Right to Left (Manga)')}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Fit Mode (when not in Webtoon) */}
       {!isWebtoon && (
@@ -264,8 +325,26 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
         </div>
       )}
 
-      {/* Mobile comic switches */}
+      {/* Quick switches */}
       <div className='bg-base-100/70 divide-base-300/60 flex flex-col divide-y rounded-xl px-3'>
+        <label className='flex cursor-pointer items-center justify-between py-2.5'>
+          <span className='text-sm'>{_('Free Zoom Pan')}</span>
+          <input
+            type='checkbox'
+            className='toggle toggle-sm toggle-primary'
+            checked={disableZoomEdgeTurn}
+            onChange={toggleDisableZoomEdgeTurn}
+          />
+        </label>
+        <label className='flex cursor-pointer items-center justify-between py-2.5'>
+          <span className='text-sm'>{_('Reset Zoom on Page Turn')}</span>
+          <input
+            type='checkbox'
+            className='toggle toggle-sm toggle-primary'
+            checked={resetZoomOnPageTurn}
+            onChange={toggleResetZoomOnPageTurn}
+          />
+        </label>
         <label className='flex cursor-pointer items-center justify-between py-2.5'>
           <span className='text-sm'>{_('Trim Margins')}</span>
           <input
@@ -275,15 +354,28 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
             onChange={toggleTrimMargins}
           />
         </label>
-        <label className='flex cursor-pointer items-center justify-between py-2.5'>
-          <span className='text-sm'>{_('Split Wide Pages')}</span>
-          <input
-            type='checkbox'
-            className='toggle toggle-sm toggle-primary'
-            checked={splitWidePages}
-            onChange={toggleSplitWidePages}
-          />
-        </label>
+        {isComic && (
+          <>
+            <label className='flex cursor-pointer items-center justify-between py-2.5'>
+              <span className='text-sm'>{_('Split Wide Pages')}</span>
+              <input
+                type='checkbox'
+                className='toggle toggle-sm toggle-primary'
+                checked={splitWidePages}
+                onChange={toggleSplitWidePages}
+              />
+            </label>
+            <label className='flex cursor-pointer items-center justify-between py-2.5'>
+              <span className='text-sm'>{_('Pure Black Background (OLED)')}</span>
+              <input
+                type='checkbox'
+                className='toggle toggle-sm toggle-primary'
+                checked={comicPureBlack}
+                onChange={toggleComicPureBlack}
+              />
+            </label>
+          </>
+        )}
         <label className='flex cursor-pointer items-center justify-between py-2.5'>
           <span className='text-sm'>{_('Lock Horizontal Pan')}</span>
           <input
@@ -295,14 +387,28 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
         </label>
       </div>
 
-      <button
-        type='button'
-        className='btn btn-ghost btn-sm text-base-content/70 h-8 min-h-8 gap-1.5 self-end px-2 font-normal'
-        onClick={handleOpenSettings}
-      >
-        <PiGear size={16} />
-        {_('More Settings')}
-      </button>
+      <div className='flex items-center justify-between gap-2'>
+        {isPdf ? (
+          <button
+            type='button'
+            className='btn btn-ghost btn-sm text-base-content/80 h-8 min-h-8 gap-1.5 px-2 font-normal'
+            onClick={openPdfCrop}
+          >
+            <MdCrop size={16} />
+            {_('Crop PDF')}
+          </button>
+        ) : (
+          <span />
+        )}
+        <button
+          type='button'
+          className='btn btn-ghost btn-sm text-base-content/70 h-8 min-h-8 gap-1.5 px-2 font-normal'
+          onClick={handleOpenSettings}
+        >
+          <PiGear size={16} />
+          {_('More Settings')}
+        </button>
+      </div>
     </div>
   );
 };

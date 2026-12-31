@@ -3,6 +3,7 @@ import dynamic from 'next/dynamic';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Insets } from '@/types/misc';
+import { isComicFormat } from '@/types/book';
 import { useEnv } from '@/context/EnvContext';
 import { useThemeStore } from '@/store/themeStore';
 import { useSettingsStore } from '@/store/settingsStore';
@@ -321,7 +322,15 @@ const BookCellInner: React.FC<BookCellProps> = ({
         An opaque background inside the wrapper keeps the blend backdrop with
         the transformed group, so the drag is luminance-invariant.
       */}
-      <div ref={slideRef} className='bg-base-100 absolute inset-0'>
+      <div
+        ref={slideRef}
+        className='bg-base-100 absolute inset-0'
+        style={
+          isComicFormat(bookData?.book?.format) && viewSettings.comicPureBlackBackground
+            ? { backgroundColor: '#000000' }
+            : undefined
+        }
+      >
         <FoliateViewer
           key={
             (viewSettings.trimComicMargins || viewSettings.trimPDFMargins

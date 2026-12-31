@@ -1314,8 +1314,11 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
             controller.releasePreparedCapture();
             return false;
           }
-          // Short of the edge the drag pans the zoomed page.
-          if (panXAtStart !== undefined && !isDragPastPanEdge(panXAtStart, detail.deltaX)) {
+          // Short of the edge (or when free zoom pan is enabled) the drag pans the zoomed page.
+          if (
+            panXAtStart !== undefined &&
+            (viewSettings.disableZoomEdgeTurn || !isDragPastPanEdge(panXAtStart, detail.deltaX))
+          ) {
             return false;
           }
           const intent =
