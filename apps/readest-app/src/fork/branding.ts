@@ -26,15 +26,24 @@ export const FORK_BRANDING = {
   supportUrl: '',
 } as const;
 
+export const normalizeGitHubRepoSlug = (raw?: string | null): string =>
+  (raw ?? '')
+    .trim()
+    .replace(/^https?:\/\/github\.com\//i, '')
+    .replace(/\.git$/i, '')
+    .replace(/^\/+|\/+$/g, '');
+
 /**
  * Resolves the configured `owner/repo` slug for GitHub Releases auto-updates.
- * Build-time env `NEXT_PUBLIC_FORK_GITHUB_REPO` takes precedence when set by CI,
- * falling back to `FORK_BRANDING.githubReleaseRepo`.
+ * Priority: user setting (`settings.githubUpdateRepo`) > build-time env
+ * `NEXT_PUBLIC_FORK_GITHUB_REPO` (set by CI) > `FORK_BRANDING.githubReleaseRepo`.
  */
-export const getForkGitHubReleaseRepo = (): string => {
-  const fromEnv = (process.env['NEXT_PUBLIC_FORK_GITHUB_REPO'] ?? '').trim();
-  const raw = fromEnv || FORK_BRANDING.githubReleaseRepo.trim();
-  return raw.replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+export const getForkGitHubReleaseRepo = (userConfiguredRepo?: string | null): string => {
+  const fromUser = normalizeGitHubRepoSlug(userConfiguredRepo);
+  if (fromUser) return fromUser;
+  const fromEnv = normalizeGitHubRepoSlug(process.env['NEXT_PUBLIC_FORK_GITHUB_REPO']);
+  if (fromEnv) return fromEnv;
+  return normalizeGitHubRepoSlug(FORK_BRANDING.githubReleaseRepo);
 };
 
 export const FORK_FLAGS = {

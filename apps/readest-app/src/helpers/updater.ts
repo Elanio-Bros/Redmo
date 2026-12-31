@@ -15,6 +15,7 @@ import {
   READEST_NIGHTLY_UPDATER_FILE,
 } from '@/services/constants';
 import { FORK_FLAGS, getForkGitHubReleaseRepo } from '@/fork/branding';
+import { useSettingsStore } from '@/store/settingsStore';
 import {
   checkGitHubReleaseUpdate,
   type ResolvedGitHubReleaseUpdate,
@@ -149,7 +150,9 @@ export const checkForAppUpdates = async (
   isAutoCheck = true,
   updateChannel: 'stable' | 'nightly' = 'stable',
 ): Promise<boolean> => {
-  const githubRepo = getForkGitHubReleaseRepo();
+  const githubRepo = getForkGitHubReleaseRepo(
+    useSettingsStore.getState().settings?.githubUpdateRepo,
+  );
   if (githubRepo) {
     const lastCheck = localStorage.getItem(LAST_CHECK_KEY);
     const now = Date.now();

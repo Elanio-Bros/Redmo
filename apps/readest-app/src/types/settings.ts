@@ -802,6 +802,8 @@ export interface SystemSettings {
   formatLayoutExceptions?: FormatLayoutExceptions;
   /** Custom font family used for the app interface (independent of book reading fonts). */
   uiFont?: string;
+  /** Optional GitHub repository (`owner/repo` or URL) used to check and download updates. */
+  githubUpdateRepo?: string;
   alwaysShowStatusBar: boolean;
   openLastBooks: boolean;
   lastOpenBooks: string[];

@@ -4,6 +4,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSettingsStore } from '@/store/settingsStore';
+import { saveSysSettings } from '@/helpers/settings';
+import { getForkGitHubReleaseRepo, normalizeGitHubRepoSlug } from '@/fork/branding';
 import { checkForAppUpdates, checkAppReleaseNotes } from '@/helpers/updater';
 import { CHECK_UPDATE_TIMEOUT_MS, UPDATE_ERROR_DISPLAY_MS } from '@/services/constants';
 import { isTauriAppPlatform } from '@/services/environment';
@@ -32,9 +34,13 @@ type UpdateStatus = 'checking' | 'updating' | 'updated' | 'error';
 
 export const AboutWindow = () => {
   const _ = useTranslation();
-  const { appService } = useEnv();
+  const { envConfig, appService } = useEnv();
   const { settings } = useSettingsStore();
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
+  const [githubRepoInput, setGithubRepoInput] = useState(() =>
+    getForkGitHubReleaseRepo(settings.githubUpdateRepo),
+  );
+  const [repoSavedFeedback, setRepoSavedFeedback] = useState(false);
   const [browserInfo, setBrowserInfo] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   // Closing the dialog abandons a running check: only the latest check may
@@ -127,6 +133,21 @@ export const AboutWindow = () => {
     return () => clearTimeout(timer);
   }, [updateStatus]);
 
+  useEffect(() => {
+    if (isOpen) {
+      setGithubRepoInput(getForkGitHubReleaseRepo(settings.githubUpdateRepo));
+      setRepoSavedFeedback(false);
+    }
+  }, [isOpen, settings.githubUpdateRepo]);
+
+  const handleSaveGithubRepo = async () => {
+    const normalized = normalizeGitHubRepoSlug(githubRepoInput);
+    setGithubRepoInput(normalized);
+    await saveSysSettings(envConfig, 'githubUpdateRepo', normalized);
+    setRepoSavedFeedback(true);
+    setTimeout(() => setRepoSavedFeedback(false), 2000);
+  };
+
   const handleClose = () => {
     checkIdRef.current++;
     setIsOpen(false);
@@ -201,6 +222,38 @@ export const AboutWindow = () => {
                 <p className='text-error mt-2 text-xs'>{_('Error checking for updates')}</p>
               )}
             </div>
+            {appService?.hasUpdater && (
+              <div className='mt-3 w-full max-w-xs space-y-1.5'>
+                <label
+                  htmlFor='about-github-update-repo'
+                  className='text-base-content/70 block text-start text-xs font-medium'
+                >
+                  {_('GitHub Update Repository')}
+                </label>
+                <div className='flex items-center gap-1.5'>
+                  <input
+                    id='about-github-update-repo'
+                    type='text'
+                    dir='ltr'
+                    spellCheck={false}
+                    placeholder='owner/repo'
+                    value={githubRepoInput}
+                    onChange={(e) => setGithubRepoInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleSaveGithubRepo();
+                    }}
+                    className='input input-xs input-bordered bg-base-100 h-8 min-h-8 flex-1 font-mono text-xs'
+                  />
+                  <button
+                    type='button'
+                    onClick={() => void handleSaveGithubRepo()}
+                    className='btn btn-xs btn-ghost eink-bordered h-8 min-h-8 px-2.5'
+                  >
+                    {repoSavedFeedback ? _('Saved') : _('Save')}
+                  </button>
+                </div>
+              </div>
+            )}
             <StoreRatingLink />
           </div>
 

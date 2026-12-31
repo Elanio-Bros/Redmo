@@ -19,7 +19,7 @@ import { applyPageTurnAttributes } from '@/app/reader/hooks/useCapturedTurn';
 import { resolveImageViewerGesture } from '@/app/reader/utils/iframeEventHandlers';
 import { isTauriAppPlatform } from '@/services/environment';
 import { DEFAULT_SYSTEM_SETTINGS } from '@/services/constants';
-import { FORK_FLAGS } from '@/fork/branding';
+import { FORK_FLAGS, getForkGitHubReleaseRepo, normalizeGitHubRepoSlug } from '@/fork/branding';
 import {
   BoxedList,
   NavigationRow,
@@ -197,6 +197,9 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   const [allowScript, setAllowScript] = useState(viewSettings.allowScript);
   const [isAutoCheckUpdates, setIsAutoCheckUpdates] = useState(settings.autoCheckUpdates);
   const [isNightlyChannel, setIsNightlyChannel] = useState(settings.updateChannel === 'nightly');
+  const [githubUpdateRepo, setGithubUpdateRepo] = useState(() =>
+    getForkGitHubReleaseRepo(settings.githubUpdateRepo),
+  );
 
   const resetToDefaults = useResetViewSettings();
   const pageTurnerResetRef = useRef<() => void>(() => {});
@@ -1013,6 +1016,34 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
             checked={isAutoCheckUpdates}
             onChange={toggleAutoCheckUpdates}
           />
+          <SettingsRow
+            label={_('GitHub Update Repository')}
+            description={_('Public GitHub repository (owner/repo) for automatic releases')}
+          >
+            <input
+              type='text'
+              dir='ltr'
+              spellCheck={false}
+              placeholder='owner/repo'
+              aria-label={_('GitHub Update Repository')}
+              value={githubUpdateRepo}
+              onChange={(e) => setGithubUpdateRepo(e.target.value)}
+              onBlur={() => {
+                const normalized = normalizeGitHubRepoSlug(githubUpdateRepo);
+                setGithubUpdateRepo(normalized);
+                void saveSysSettings(envConfig, 'githubUpdateRepo', normalized);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const normalized = normalizeGitHubRepoSlug(githubUpdateRepo);
+                  setGithubUpdateRepo(normalized);
+                  void saveSysSettings(envConfig, 'githubUpdateRepo', normalized);
+                  e.currentTarget.blur();
+                }
+              }}
+              className='input input-sm input-bordered bg-base-100 h-9 min-h-9 w-48 font-mono text-xs sm:w-56'
+            />
+          </SettingsRow>
           {!FORK_FLAGS.disableOfficialUpdater && (
             <SettingsSwitchRow
               label={_('Nightly Builds')}

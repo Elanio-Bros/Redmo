@@ -3887,5 +3887,7 @@
   "Syncing...": "Sincronizando...",
   "Seamless Scroll": "Rolagem Contínua",
   "View on GitHub": "Ver no GitHub",
-  "New release available on GitHub.": "Nova versão disponível no GitHub."
+  "New release available on GitHub.": "Nova versão disponível no GitHub.",
+  "GitHub Update Repository": "Repositório GitHub de Atualizações",
+  "Public GitHub repository (owner/repo) for automatic releases": "Repositório público no GitHub (usuario/repo) para atualizações automáticas"
 }

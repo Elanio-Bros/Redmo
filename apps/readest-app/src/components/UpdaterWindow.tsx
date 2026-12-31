@@ -2,6 +2,7 @@ import clsx from 'clsx';
 import semver from 'semver';
 import Image from 'next/image';
 import { useEnv } from '@/context/EnvContext';
+import { useSettingsStore } from '@/store/settingsStore';
 import { useEffect, useState } from 'react';
 import { type as osType, arch as osArch } from '@tauri-apps/plugin-os';
 import { check, Update } from '@tauri-apps/plugin-updater';
@@ -114,6 +115,7 @@ export const UpdaterContent = ({
     targetLang,
   });
   const { appService } = useEnv();
+  const configuredGithubRepo = useSettingsStore((s) => s.settings?.githubUpdateRepo);
   const searchParams = useSearchParams();
   const currentVersion = getAppVersion();
   const [newVersion, setNewVersion] = useState(
@@ -435,7 +437,7 @@ export const UpdaterContent = ({
         setUpdate(buildGitHubReleaseUpdate(githubReleaseUpdate));
         return;
       }
-      const githubRepo = getForkGitHubReleaseRepo();
+      const githubRepo = getForkGitHubReleaseRepo(configuredGithubRepo);
       if (githubRepo) {
         try {
           const resolved = await checkGitHubReleaseUpdate({
@@ -530,7 +532,9 @@ export const UpdaterContent = ({
     };
     const updateChangelogs = async (update: GenericUpdate) => {
       setNewVersion(update.version);
-      const isGitHubMode = Boolean(githubReleaseUpdate || getForkGitHubReleaseRepo());
+      const isGitHubMode = Boolean(
+        githubReleaseUpdate || getForkGitHubReleaseRepo(configuredGithubRepo),
+      );
       let changelogs = isGitHubMode ? [] : await fetchChangelogs(oldVersion || currentVersion);
       if (changelogs.length === 0 && (update.date || update.body)) {
         const parsedNotes = isGitHubMode
@@ -612,7 +616,9 @@ export const UpdaterContent = ({
         }
       });
       console.log('package installed');
-      const isGitHubMode = Boolean(githubReleaseUpdate || getForkGitHubReleaseRepo());
+      const isGitHubMode = Boolean(
+        githubReleaseUpdate || getForkGitHubReleaseRepo(configuredGithubRepo),
+      );
       if (!appService?.isAndroidApp && !isGitHubMode && process.env.NODE_ENV === 'production') {
         await relaunch();
       }
@@ -743,7 +749,7 @@ export const UpdaterContent = ({
                       </Link>
                     ) : (
                       appService?.isAndroidApp &&
-                      !getForkGitHubReleaseRepo() && (
+                      !getForkGitHubReleaseRepo(configuredGithubRepo) && (
                         <Link
                           href='https://play.google.com/store/apps/details?id=com.bilingify.readest'
                           target='_blank'
