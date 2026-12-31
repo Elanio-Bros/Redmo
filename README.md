@@ -89,5 +89,5 @@ Push a version tag `v*` (e.g. `git tag v1.0.0 && git push origin v1.0.0`) to tri
 This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see the [LICENSE](LICENSE) file for full details.
 
 - **Original Project:** [Readest](https://github.com/readest/readest) — © Bilingify LLC and Readest contributors.
-- **Fork Modifications:** Redmo contributors (`elaniobros/redmo`).
+- **Fork Modifications:** Redmo contributors (`Elanio-Bros/Redmo`).
 - Redmo is an independent community fork and is not affiliated with or endorsed by Bilingify LLC.

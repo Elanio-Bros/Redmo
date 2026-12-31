@@ -19,11 +19,11 @@ export const FORK_BRANDING = {
    * Can also be injected at build time via `NEXT_PUBLIC_FORK_GITHUB_REPO` (set automatically
    * in `.github/workflows/fork-build.yml`). Leave empty to disable auto-updates.
    */
-  githubReleaseRepo: '',
+  githubReleaseRepo: 'Elanio-Bros/Redmo',
   /** Fork repository URL. */
-  homepageUrl: 'https://github.com/elaniobros/redmo',
+  homepageUrl: 'https://github.com/Elanio-Bros/Redmo',
   /** Optional support link. */
-  supportUrl: 'https://github.com/elaniobros/redmo/issues',
+  supportUrl: 'https://github.com/Elanio-Bros/Redmo/issues',
 } as const;
 
 export const normalizeGitHubRepoSlug = (raw?: string | null): string =>

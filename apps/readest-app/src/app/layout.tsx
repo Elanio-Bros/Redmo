@@ -7,7 +7,7 @@ import Providers from '@/components/Providers';
 
 import '../styles/globals.css';
 
-const url = 'https://github.com/elaniobros/redmo';
+const url = 'https://github.com/Elanio-Bros/Redmo';
 const title = 'Redmo — Offline-first eBook & Comic Reader';
 const description =
   'Redmo: offline-first eBook, PDF, Manga and Comic reader with highlights, notes and local/remote sync.';
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
   authors: [
     {
       name: 'Redmo',
-      url: 'https://github.com/elaniobros/redmo',
+      url: 'https://github.com/Elanio-Bros/Redmo',
     },
   ],
   icons: {
