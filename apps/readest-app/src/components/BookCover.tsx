@@ -173,6 +173,7 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
                 alt={book.title}
                 fill={true}
                 loading='lazy'
+                decoding='async'
                 draggable={false}
                 className={clsx(
                   'cover-image crop-cover-img object-cover',
@@ -203,6 +204,7 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
                   height={0}
                   sizes='100vw'
                   loading='lazy'
+                  decoding='async'
                   draggable={false}
                   className={clsx(
                     'cover-image fit-cover-img h-auto max-h-full w-auto max-w-full shadow-md',

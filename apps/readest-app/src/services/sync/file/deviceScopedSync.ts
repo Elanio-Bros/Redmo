@@ -930,6 +930,7 @@ export class DeviceScopedSyncEngine {
 
     // Apply merged library changes locally when receiving is allowed.
     if (strategy !== 'send') {
+      const pendingAddedBooks: Book[] = [];
       for (const [hash, mergedBook] of mergedByHash) {
         const localBook = localByHash.get(hash);
         if (mergedBook.deletedAt) {
@@ -949,13 +950,22 @@ export class DeviceScopedSyncEngine {
 
         if (!localBook || localBook.deletedAt) {
           const added: Book = { ...stripDeviceLocalFields(mergedBook), downloadedAt: null };
-          await localStore.addBookToLibrary(added);
+          pendingAddedBooks.push(added);
           result.booksAdded += 1;
           touchedHashes.add(hash);
         } else if (shouldApplyRemoteBookMetadata(localBook, mergedBook)) {
           await localStore.updateBookMetadata(mergedBook);
           result.metadataUpdated += 1;
           touchedHashes.add(hash);
+        }
+      }
+      if (pendingAddedBooks.length > 0) {
+        if (localStore.addBooksToLibrary) {
+          await localStore.addBooksToLibrary(pendingAddedBooks);
+        } else {
+          for (const added of pendingAddedBooks) {
+            await localStore.addBookToLibrary(added);
+          }
         }
       }
     }

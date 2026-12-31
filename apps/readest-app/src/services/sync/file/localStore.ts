@@ -50,6 +50,11 @@ export interface LocalStore {
 
   /** Insert a brand-new book row (no-op on an existing hash). */
   addBookToLibrary(book: Book): Promise<void>;
+  /**
+   * Batch variant of {@link addBookToLibrary}: inserts multiple newly
+   * discovered books with a single disk write and a single store update.
+   */
+  addBooksToLibrary?(books: Book[]): Promise<void>;
   /** Persist refreshed metadata for a book already in the local library. */
   updateBookMetadata(book: Book): Promise<void>;
   /**

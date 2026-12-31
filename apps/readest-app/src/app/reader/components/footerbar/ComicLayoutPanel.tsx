@@ -83,7 +83,10 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
   const lockHorizontalPan = !!viewSettings.lockHorizontalPan;
   const disableZoomEdgeTurn = viewSettings.disableZoomEdgeTurn ?? true;
   const resetZoomOnPageTurn = viewSettings.resetZoomOnPageTurn ?? true;
-  const comicPureBlack = !!viewSettings.comicPureBlackBackground;
+  const comicPureBlack = viewSettings.comicPureBlackBackground !== false;
+  const zoomLevel = viewSettings.zoomLevel ?? 100;
+  const contrast = viewSettings.contrast ?? 100;
+  const spreadMode = viewSettings.spreadMode ?? 'auto';
 
   const applyReadingMode = (mode: FixedReadingMode) => {
     const view = getView(bookKey);
@@ -197,6 +200,29 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
     viewSettings.comicPureBlackBackground = next;
     setViewSettings(bookKey, { ...viewSettings });
     void saveViewSettings(envConfig, bookKey, 'comicPureBlackBackground', next, true, false);
+  };
+
+  const applySpreadMode = (mode: 'none' | 'auto') => {
+    if (mode === spreadMode) return;
+    viewSettings.spreadMode = mode;
+    getView(bookKey)?.renderer.setAttribute('spread', mode);
+    setViewSettings(bookKey, { ...viewSettings });
+    void saveViewSettings(envConfig, bookKey, 'spreadMode', mode, true, false);
+  };
+
+  const applyZoomLevel = (next: number) => {
+    const clamped = Math.max(50, Math.min(400, Math.round(next)));
+    viewSettings.zoomLevel = clamped;
+    getView(bookKey)?.renderer.setAttribute('scale-factor', clamped);
+    setViewSettings(bookKey, { ...viewSettings });
+    void saveViewSettings(envConfig, bookKey, 'zoomLevel', clamped, true, false);
+  };
+
+  const applyContrast = (next: number) => {
+    const clamped = Math.max(50, Math.min(200, Math.round(next)));
+    viewSettings.contrast = clamped;
+    setViewSettings(bookKey, { ...viewSettings });
+    void saveViewSettings(envConfig, bookKey, 'contrast', clamped, true, true);
   };
 
   const openPdfCrop = () => {
@@ -321,6 +347,95 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
             >
               {_('Fit Height')}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Spread Mode (Comics in Paged mode — CDisplayEx style) */}
+      {isComic && activeMode === 'paginated' && (
+        <div className='flex flex-col gap-1.5'>
+          <span className='text-base-content/70 text-xs font-medium'>{_('Page Spread')}</span>
+          <div className='flex gap-1.5'>
+            <button
+              type='button'
+              className={segBtn(spreadMode === 'none')}
+              onClick={() => applySpreadMode('none')}
+            >
+              {_('Single Page')}
+            </button>
+            <button
+              type='button'
+              className={segBtn(spreadMode === 'auto')}
+              onClick={() => applySpreadMode('auto')}
+            >
+              {_('Double Page (Auto)')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Zoom & Contrast steppers (CDisplayEx style) */}
+      {isComic && (
+        <div className='grid grid-cols-2 gap-2'>
+          {!isWebtoon && (
+            <div className='flex flex-col gap-1.5'>
+              <span className='text-base-content/70 text-xs font-medium'>{_('Zoom')}</span>
+              <div className='bg-base-300/70 flex items-center justify-between rounded-lg p-1'>
+                <button
+                  type='button'
+                  className='btn btn-ghost btn-xs h-7 min-h-7 px-2.5 text-sm'
+                  onClick={() => applyZoomLevel(zoomLevel - 25)}
+                  disabled={zoomLevel <= 50}
+                >
+                  −
+                </button>
+                <button
+                  type='button'
+                  className='text-xs font-medium tabular-nums'
+                  onClick={() => applyZoomLevel(100)}
+                  title={_('Reset')}
+                >
+                  {Math.round(zoomLevel)}%
+                </button>
+                <button
+                  type='button'
+                  className='btn btn-ghost btn-xs h-7 min-h-7 px-2.5 text-sm'
+                  onClick={() => applyZoomLevel(zoomLevel + 25)}
+                  disabled={zoomLevel >= 400}
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          )}
+          <div className={clsx('flex flex-col gap-1.5', isWebtoon && 'col-span-2')}>
+            <span className='text-base-content/70 text-xs font-medium'>{_('Contrast')}</span>
+            <div className='bg-base-300/70 flex items-center justify-between rounded-lg p-1'>
+              <button
+                type='button'
+                className='btn btn-ghost btn-xs h-7 min-h-7 px-2.5 text-sm'
+                onClick={() => applyContrast(contrast - 10)}
+                disabled={contrast <= 50}
+              >
+                −
+              </button>
+              <button
+                type='button'
+                className='text-xs font-medium tabular-nums'
+                onClick={() => applyContrast(100)}
+                title={_('Reset')}
+              >
+                {Math.round(contrast)}%
+              </button>
+              <button
+                type='button'
+                className='btn btn-ghost btn-xs h-7 min-h-7 px-2.5 text-sm'
+                onClick={() => applyContrast(contrast + 10)}
+                disabled={contrast >= 200}
+              >
+                +
+              </button>
+            </div>
           </div>
         </div>
       )}

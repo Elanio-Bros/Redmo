@@ -1,7 +1,7 @@
 'use client';
 
 import clsx from 'clsx';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MdAdd,
   MdCheck,
@@ -198,10 +198,12 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
     ],
   );
 
+  const deferredLibraryBooks = useDeferredValue(libraryBooks);
+
   const visibleBooks = useMemo(
-    () => libraryBooks.filter((book) => !book.deletedAt && !isAbsBookOrphaned(book)),
+    () => deferredLibraryBooks.filter((book) => !book.deletedAt && !isAbsBookOrphaned(book)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [libraryBooks, absServers, settings.absServers],
+    [deferredLibraryBooks, absServers, settings.absServers],
   );
 
   const today = useBookshelfDate(definitions);

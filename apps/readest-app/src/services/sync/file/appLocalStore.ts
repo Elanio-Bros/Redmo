@@ -50,6 +50,86 @@ const serializeLibraryAdd = async (
   await run;
 };
 
+const createAppLocalStoreAddBooks = async (appService: AppService, books: Book[]): Promise<void> => {
+  if (!books.length) return;
+  const now = Date.now();
+  await Promise.all(
+    books.map(async (book) => {
+      try {
+        book.coverImageUrl = await appService.generateCoverImageUrl(book);
+      } catch (e) {
+        // Missing/broken cover shouldn't block adding the book — the bookshelf
+        // renders a placeholder when coverImageUrl is empty.
+        console.warn('createAppLocalStore: cover URL generation failed', book.hash, e);
+        book.coverImageUrl = null;
+      }
+      book.syncedAt = now;
+      // The caller owns file availability. Library discovery deliberately adds
+      // cloud-shelf rows with `downloadedAt: null`; stamping them here would turn
+      // metadata-only sync back into a false claim that the EPUB/PDF is on disk.
+      if (!book.metaHash) book.metaHash = book.hash;
+    }),
+  );
+
+  await serializeLibraryAdd(appService, async () => {
+    // Hydrate from disk if the store hasn't loaded yet. Merging against an
+    // empty in-memory array would persist these books as the *entire* library
+    // and clobber whatever is on disk.
+    let library = useLibraryStore.getState().library;
+    if (!useLibraryStore.getState().libraryLoaded) {
+      library = await appService.loadLibraryBooks();
+      useLibraryStore.getState().setLibrary(library);
+    }
+
+    const normalizeFilename = (name?: string) =>
+      (name || '').trim().toLowerCase().replace(/^.*[/\\]/, '');
+
+    let nextLibrary = [...library];
+    let changed = false;
+
+    for (const book of books) {
+      const incomingFilename = normalizeFilename(book.originalFilename);
+      const existingIndex = nextLibrary.findIndex((candidate) => {
+        if (candidate.hash === book.hash) return true;
+        if (candidate.deletedAt || book.deletedAt) return false;
+        if (book.metaHash && candidate.metaHash && candidate.metaHash === book.metaHash) {
+          return true;
+        }
+        if (
+          incomingFilename &&
+          candidate.format === book.format &&
+          normalizeFilename(candidate.originalFilename) === incomingFilename
+        ) {
+          return true;
+        }
+        return false;
+      });
+      if (existingIndex >= 0) {
+        const existing = nextLibrary[existingIndex]!;
+        if (
+          existing.hash !== book.hash ||
+          !existing.deletedAt ||
+          book.deletedAt ||
+          (book.updatedAt ?? 0) <= (existing.deletedAt ?? 0)
+        ) {
+          continue;
+        }
+        nextLibrary[existingIndex] = book;
+        changed = true;
+      } else {
+        nextLibrary.push(book);
+        changed = true;
+      }
+    }
+
+    if (!changed) return;
+    await appService.saveLibraryBooks(nextLibrary);
+    // Update the store last so subscribers re-render against a library that's
+    // already persisted on disk.
+    useLibraryStore.getState().setLibrary(nextLibrary);
+  });
+};
+
 /**
  * The app-backed {@link LocalStore} used by every file-sync consumer (the
  * reader hook and the library "Sync now" form). Consolidating the buffered +
@@ -130,74 +210,11 @@ export const createAppLocalStore = ({
   },
 
   addBookToLibrary: async (book) => {
-    try {
-      book.coverImageUrl = await appService.generateCoverImageUrl(book);
-    } catch (e) {
-      // Missing/broken cover shouldn't block adding the book — the bookshelf
-      // renders a placeholder when coverImageUrl is empty.
-      console.warn('createAppLocalStore: cover URL generation failed', book.hash, e);
-      book.coverImageUrl = null;
-    }
-    book.syncedAt = Date.now();
-    // The caller owns file availability. Library discovery deliberately adds
-    // cloud-shelf rows with `downloadedAt: null`; stamping them here would turn
-    // metadata-only sync back into a false claim that the EPUB/PDF is on disk.
-    if (!book.metaHash) book.metaHash = book.hash;
-    await serializeLibraryAdd(appService, async () => {
-      // Hydrate from disk if the store hasn't loaded yet. Merging against an
-      // empty in-memory array would persist this book as the *entire* library
-      // and clobber whatever is on disk. Mirrors useLibraryStore.updateBooks'
-      // hardening; the Sync-now caller also hydrates up front, so this is
-      // belt-and-suspenders for a data-loss path.
-      let library = useLibraryStore.getState().library;
-      if (!useLibraryStore.getState().libraryLoaded) {
-        library = await appService.loadLibraryBooks();
-        useLibraryStore.getState().setLibrary(library);
-      }
+    await createAppLocalStoreAddBooks(appService, [book]);
+  },
 
-      const normalizeFilename = (name?: string) =>
-        (name || '').trim().toLowerCase().replace(/^.*[/\\]/, '');
-      const incomingFilename = normalizeFilename(book.originalFilename);
-
-      const existingIndex = library.findIndex((candidate) => {
-        if (candidate.hash === book.hash) return true;
-        if (candidate.deletedAt || book.deletedAt) return false;
-        if (book.metaHash && candidate.metaHash && candidate.metaHash === book.metaHash) {
-          return true;
-        }
-        if (
-          incomingFilename &&
-          candidate.format === book.format &&
-          normalizeFilename(candidate.originalFilename) === incomingFilename
-        ) {
-          return true;
-        }
-        return false;
-      });
-      if (existingIndex >= 0) {
-        const existing = library[existingIndex]!;
-        // A newer live remote row is a re-import/revival of the same hash. Replace
-        // the older tombstone with the metadata-only row; every other duplicate
-        // (including same metaHash or same format+filename) remains an idempotent no-op.
-        if (
-          existing.hash !== book.hash ||
-          !existing.deletedAt ||
-          book.deletedAt ||
-          (book.updatedAt ?? 0) <= (existing.deletedAt ?? 0)
-        ) {
-          return;
-        }
-      }
-
-      const newLibrary =
-        existingIndex >= 0
-          ? [...library.slice(0, existingIndex), book, ...library.slice(existingIndex + 1)]
-          : [...library, book];
-      await appService.saveLibraryBooks(newLibrary);
-      // Update the store last so subscribers re-render against a library that's
-      // already persisted on disk.
-      useLibraryStore.getState().setLibrary(newLibrary);
-    });
+  addBooksToLibrary: async (books) => {
+    await createAppLocalStoreAddBooks(appService, books);
   },
 
   updateBookMetadata: async (book) => {

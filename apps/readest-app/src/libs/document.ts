@@ -765,6 +765,7 @@ export class DocumentLoader {
       loadBlob: (name: string, type?: string) => Promise<string | Blob | null> | null;
       getSize: (name: string) => number;
       getComment: () => Promise<string | null>;
+      close?: () => Promise<void> | void;
     },
     zipEntries?: Entry[],
   ) {
@@ -783,6 +784,17 @@ export class DocumentLoader {
       pages.attach(book.sections, measured);
     } else {
       book = await makeComicBook(loader, this.file);
+    }
+    if (loader.close) {
+      const prevDestroy = book.destroy?.bind(book);
+      const closeLoader = loader.close;
+      book.destroy = async () => {
+        try {
+          await prevDestroy?.();
+        } finally {
+          await closeLoader();
+        }
+      };
     }
     // Don't make extra range requests for streamed books.
     if (this.nativeFilePath || !('url' in this.file)) {

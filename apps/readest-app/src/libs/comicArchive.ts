@@ -42,6 +42,7 @@ export interface ComicArchiveLoader {
   loadBlob: (name: string, type?: string) => Promise<Blob | null>;
   getSize: (name: string) => number;
   getComment: () => Promise<string | null>;
+  close?: () => Promise<void> | void;
 }
 
 export const COMIC_IMAGE_EXTS = [
@@ -878,6 +879,7 @@ export async function makeWasmComicArchiveLoader(file: File): Promise<ComicArchi
     loadBlob,
     getSize,
     getComment: async () => null,
+    close: () => reader.close().catch(() => {}),
   };
 }
 

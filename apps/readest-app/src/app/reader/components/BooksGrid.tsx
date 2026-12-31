@@ -326,7 +326,7 @@ const BookCellInner: React.FC<BookCellProps> = ({
         ref={slideRef}
         className='bg-base-100 absolute inset-0'
         style={
-          isComicFormat(bookData?.book?.format) && viewSettings.comicPureBlackBackground
+          isComicFormat(bookData?.book?.format) && viewSettings.comicPureBlackBackground !== false
             ? { backgroundColor: '#000000' }
             : undefined
         }
