@@ -213,7 +213,7 @@ fn hash_entry_filename(entry_name: &str) -> String {
     format!("{:x}.bin", hasher.finalize())
 }
 
-fn comic_cache_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+fn comic_cache_root<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     let base = app
         .path()
         .app_cache_dir()
@@ -350,8 +350,8 @@ pub async fn comic_archive_list(file_path: String) -> Result<Vec<ComicArchiveEnt
 /// under `<app_cache>/comic-cache/<cache_key>/` so solid RAR5/CB7 and large
 /// 300MB+ archives support fast direct page jumps without exhausting RAM.
 #[tauri::command]
-pub async fn comic_archive_extract_entry(
-    app: tauri::AppHandle,
+pub async fn comic_archive_extract_entry<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     file_path: String,
     entry_name: String,
     cache_key: String,
@@ -578,8 +578,8 @@ pub async fn comic_archive_extract_cover(
 
 /// Clears the disk LRU cache directory for a single comic book.
 #[tauri::command]
-pub async fn comic_archive_clear_cache(
-    app: tauri::AppHandle,
+pub async fn comic_archive_clear_cache<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     cache_key: String,
 ) -> Result<(), String> {
     let cache_root = comic_cache_root(&app)?;
