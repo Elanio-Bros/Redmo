@@ -13,20 +13,15 @@ const ALIAS_KEY = 'readest-localsend-alias';
 export const DEFAULT_ALIAS_NAMED_KEY = _("{{name}}'s Readest");
 
 /**
- * Whether this device runs the LocalSend service. Defaults to true.
- *
- * Starting the service joins a multicast group and binds a LAN listener, so
- * the first launch spends the iOS Local Network permission prompt (and the
- * macOS firewall dialog) before the user has heard of Nearby BookDrop. That
- * cost buys discoverability: a peer that is off is a peer nobody finds, and
- * the feature only works when both ends are running. Turning it off in
- * Settings stops the service.
+ * Whether this device runs the LocalSend (Nearby BookDrop) service.
+ * Defaults to false (opt-in) so the app does not open LAN listeners or
+ * multicast sockets until the user explicitly enables it in Integrations.
  */
 export function isLocalSendEnabled(): boolean {
   try {
-    return localStorage.getItem(ENABLED_KEY) !== 'false';
+    return localStorage.getItem(ENABLED_KEY) === 'true';
   } catch {
-    return true;
+    return false;
   }
 }
 

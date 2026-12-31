@@ -76,6 +76,7 @@ export const SUPPORTED_BOOK_EXTS = [
   'azw',
   'azw3',
   'fb2',
+  'fbz',
   'zip',
   'cbz',
   'cbr',
@@ -84,6 +85,7 @@ export const SUPPORTED_BOOK_EXTS = [
   'pdf',
   'txt',
   'md',
+  'markdown',
   // A zipped TextBundle; a plain .zip of Markdown comes in under 'zip'.
   'textpack',
   'html',
