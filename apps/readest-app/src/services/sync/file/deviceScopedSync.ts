@@ -1,6 +1,11 @@
 import type { Book, BookConfig, BookNote } from '@/types/book';
 import type { BookshelfState } from '@/types/bookshelf';
-import type { FileSyncCategorySettings, SystemSettings } from '@/types/settings';
+import type {
+  DeviceSyncMode,
+  FileSyncCategorySettings,
+  SyncConflictResolution,
+  SystemSettings,
+} from '@/types/settings';
 import type { EnvConfigType } from '@/services/environment';
 import type { AppService } from '@/types/system';
 import type { CustomFont } from '@/styles/fonts';
@@ -329,6 +334,8 @@ export interface DeviceScopedLocalAdapter {
 export interface DeviceScopedSyncOptions {
   deviceId: string;
   strategy?: SyncStrategy;
+  syncMode?: DeviceSyncMode;
+  conflictResolution?: SyncConflictResolution;
   categories: DeviceSyncCategories;
   concurrency?: number;
   /** When true, bypasses incremental manifest short-circuiting and reads every peer book file. */
@@ -423,8 +430,34 @@ export const mergeDeviceBookRows = (acc: Book, incoming: Book): Book => {
 export const mergeDeviceBookConfig = (
   local: BookConfig,
   remote: RemoteBookConfig,
-  opts: { syncProgress: boolean; syncNotes: boolean },
+  opts: {
+    syncProgress: boolean;
+    syncNotes: boolean;
+    conflictResolution?: SyncConflictResolution;
+  },
 ): { config: BookConfig; notes: BookNote[] } => {
+  const conflict = opts.conflictResolution ?? 'merge';
+  const localTs = local.updatedAt ?? 0;
+  const remoteTs = remote.config.updatedAt ?? remote.updatedAt ?? 0;
+
+  if ((conflict === 'newest' || conflict === 'oldest') && localTs > 0 && remoteTs > 0) {
+    const keepLocal = conflict === 'newest' ? localTs >= remoteTs : localTs <= remoteTs;
+    if (keepLocal) {
+      return { config: local, notes: local.booknotes ?? [] };
+    }
+    const nextConfig: BookConfig = { ...local };
+    if (opts.syncProgress) {
+      if (remote.config.progress !== undefined) nextConfig.progress = remote.config.progress;
+      if (remote.config.location !== undefined) nextConfig.location = remote.config.location;
+      if (remote.config.xpointer !== undefined) nextConfig.xpointer = remote.config.xpointer;
+      nextConfig.updatedAt = remoteTs;
+    }
+    if (opts.syncNotes) {
+      nextConfig.booknotes = remote.booknotes ?? [];
+    }
+    return { config: nextConfig, notes: nextConfig.booknotes ?? [] };
+  }
+
   if (opts.syncProgress && opts.syncNotes) {
     return mergeBookConfig(local, remote);
   }
@@ -658,13 +691,16 @@ export class DeviceScopedSyncEngine {
   ): Promise<DeviceScopedSyncResult> {
     const {
       deviceId,
-      strategy = 'silent',
+      strategy: rawStrategy = 'silent',
+      syncMode = 'merge',
+      conflictResolution = 'merge',
       categories,
       concurrency = 4,
       fullSync = false,
       backendId,
       onProgress,
     } = options;
+    const strategy: SyncStrategy = syncMode === 'replace' ? 'send' : rawStrategy;
     const root = this.provider.rootPath;
     const { localStore } = this.adapter;
     const backendKey = backendId || 'default';
@@ -693,7 +729,8 @@ export class DeviceScopedSyncEngine {
       dictionariesSynced: false,
     };
 
-    const peerIds = await listPeerDeviceIds(this.provider, deviceId);
+    const peerIds =
+      syncMode === 'replace' ? [] : await listPeerDeviceIds(this.provider, deviceId);
     result.peerDevicesFound = peerIds.length;
 
     // ── 1. Library index (books + tombstones) ────────────────────────────────
@@ -842,6 +879,7 @@ export class DeviceScopedSyncEngine {
             const merged = mergeDeviceBookConfig(workingConfig, remote, {
               syncProgress: categories.syncProgress,
               syncNotes: categories.syncNotes,
+              conflictResolution,
             });
             workingConfig = merged.config;
             workingNotes = merged.notes;
@@ -858,6 +896,7 @@ export class DeviceScopedSyncEngine {
               const merged = mergeDeviceBookConfig(workingConfig, legacyRemote, {
                 syncProgress: categories.syncProgress,
                 syncNotes: categories.syncNotes,
+                conflictResolution,
               });
               workingConfig = merged.config;
               workingNotes = merged.notes;

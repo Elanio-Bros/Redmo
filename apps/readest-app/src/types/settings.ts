@@ -338,6 +338,9 @@ export type WebDAVBrowseSortByType = 'name' | 'modified' | 'created' | 'size';
  * (Local Folder, WebDAV, S3, FTP/FTPS). Missing keys use the per-category
  * defaults in `resolveSyncCategories`.
  */
+export type DeviceSyncMode = 'merge' | 'replace';
+export type SyncConflictResolution = 'merge' | 'newest' | 'oldest';
+
 export interface FileSyncCategorySettings {
   syncBooks?: boolean;
   syncCovers?: boolean;
@@ -348,6 +351,10 @@ export interface FileSyncCategorySettings {
   syncDictionaries?: boolean;
   syncSettings?: boolean;
   syncVocabulary?: boolean;
+  /** How this device syncs with peers: `'merge'` (default) or `'replace'` (send-only authoritative snapshot). */
+  syncMode?: DeviceSyncMode;
+  /** Policy when local and remote records conflict: `'merge'` (default), `'newest'`, or `'oldest'`. */
+  conflictResolution?: SyncConflictResolution;
 }
 
 export interface WebDAVSettings extends FileSyncCategorySettings {

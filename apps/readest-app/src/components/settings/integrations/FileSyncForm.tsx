@@ -15,13 +15,19 @@ import {
   pruneDisabledSyncCategories,
   resolveSyncCategories,
   runDeviceScopedSync,
+  type DeviceSyncCategories,
 } from '@/services/sync/file/deviceScopedSync';
 import { FileSyncError } from '@/services/sync/file/provider';
 import {
   createFileSyncProvider,
   type FileSyncBackendKind,
 } from '@/services/sync/file/providerRegistry';
-import type { FileSyncCategorySettings, KOSyncStrategy } from '@/types/settings';
+import type {
+  DeviceSyncMode,
+  FileSyncCategorySettings,
+  KOSyncStrategy,
+  SyncConflictResolution,
+} from '@/types/settings';
 import { BoxedList, SettingsRow, SettingsSelect, SettingsSwitchRow } from '../primitives';
 import { recordLibraryPass, recordLibraryPassFailure } from '@/services/sync/file/runLibrarySync';
 
@@ -93,7 +99,7 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
 
   const categories = resolveSyncCategories(stored);
 
-  const toggleCategory = (field: keyof FileSyncCategorySettings) => async () => {
+  const toggleCategory = (field: keyof DeviceSyncCategories) => async () => {
     const nextValue = !categories[field];
     await persist({ [field]: nextValue });
     if (!nextValue && stored.enabled && stored.deviceId && !useFileSyncStore.getState().byKind[kind]?.isSyncing) {
@@ -112,6 +118,12 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
   const handleToggleFullSync = () => persist({ fullSync: !(stored.fullSync ?? false) });
   const handleStrategyChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
     await persist({ strategy: e.target.value as KOSyncStrategy });
+  };
+  const handleSyncModeChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
+    await persist({ syncMode: e.target.value as DeviceSyncMode });
+  };
+  const handleConflictResolutionChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
+    await persist({ conflictResolution: e.target.value as SyncConflictResolution });
   };
 
   const handleSyncNow = async () => {
@@ -153,6 +165,8 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
       const strategy = stored.strategy === 'prompt' ? 'silent' : (stored.strategy ?? 'silent');
       const result = await runDeviceScopedSync(provider, adapter, currentLibrary, {
         strategy,
+        syncMode: stored.syncMode ?? 'merge',
+        conflictResolution: stored.conflictResolution ?? 'merge',
         categories,
         deviceId: deviceId as string,
         backendId: kind,
@@ -266,6 +280,29 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
           checked={stored.fullSync ?? false}
           onChange={handleToggleFullSync}
         />
+        <SettingsRow label={_('Sync Mode')}>
+          <SettingsSelect
+            value={stored.syncMode ?? 'merge'}
+            onChange={handleSyncModeChange}
+            ariaLabel={_('Sync Mode')}
+            options={[
+              { value: 'merge', label: _('Merge') },
+              { value: 'replace', label: _('Replace') },
+            ]}
+          />
+        </SettingsRow>
+        <SettingsRow label={_('On Conflict')}>
+          <SettingsSelect
+            value={stored.conflictResolution ?? 'merge'}
+            onChange={handleConflictResolutionChange}
+            ariaLabel={_('On Conflict')}
+            options={[
+              { value: 'merge', label: _('Merge') },
+              { value: 'newest', label: _('Keep Newest') },
+              { value: 'oldest', label: _('Keep Oldest') },
+            ]}
+          />
+        </SettingsRow>
         <SettingsRow label={_('Sync Strategy')}>
           <SettingsSelect
             value={stored.strategy ?? 'silent'}
