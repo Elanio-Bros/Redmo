@@ -262,6 +262,15 @@ const WebDAVForm: React.FC = () => {
         />
       </div>
 
+      <div className='pt-2'>
+        <FileSyncForm
+          kind='webdav'
+          stored={stored}
+          persist={persistWebdav}
+          hideSyncAction
+        />
+      </div>
+
       <div className='flex items-center justify-end gap-2 pt-1'>
         {hasSavedConnection && (
           <button

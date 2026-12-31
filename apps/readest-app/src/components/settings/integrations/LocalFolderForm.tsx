@@ -207,20 +207,33 @@ const LocalFolderForm: React.FC = () => {
           </div>
         </>
       ) : (
-        stored?.folder?.trim() && (
-          <div className='flex justify-end'>
-            <button
-              type='button'
-              onClick={handleEnableExisting}
-              className={clsx(
-                'btn btn-contrast eink-bordered',
-                'min-h-11 rounded-lg border-0 px-5 text-sm font-medium',
-              )}
-            >
-              {_('Enable Sync Folder')}
-            </button>
-          </div>
-        )
+        <>
+          <FileSyncForm
+            kind='local'
+            stored={stored}
+            persist={persistLocal}
+            syncFolderPath={
+              stored?.folder?.trim()
+                ? `${stored.folder.replace(/[\\/]+$/, '')}/Readest`
+                : undefined
+            }
+            hideSyncAction
+          />
+          {stored?.folder?.trim() && (
+            <div className='flex justify-end'>
+              <button
+                type='button'
+                onClick={handleEnableExisting}
+                className={clsx(
+                  'btn btn-contrast eink-bordered',
+                  'min-h-11 rounded-lg border-0 px-5 text-sm font-medium',
+                )}
+              >
+                {_('Enable Sync Folder')}
+              </button>
+            </div>
+          )}
+        </>
       )}
 
       <Tips>

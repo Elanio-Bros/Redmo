@@ -353,6 +353,15 @@ const FTPForm: React.FC = () => {
         />
       </div>
 
+      <div className='pt-2'>
+        <FileSyncForm
+          kind='ftp'
+          stored={stored}
+          persist={persistFtp}
+          hideSyncAction
+        />
+      </div>
+
       <div className='flex flex-wrap items-center justify-end gap-2 pt-1'>
         {hasSavedConnection && (
           <button

@@ -54,6 +54,8 @@ interface FileSyncFormProps {
    * or is unavailable on the current platform.
    */
   syncNowDisabled?: boolean;
+  /** Hide the "Sync now" status/action row (e.g. while configuring before connecting). */
+  hideSyncAction?: boolean;
 }
 
 const formatSyncError = (_: TranslationFunc, e: unknown): string => {
@@ -84,6 +86,7 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
   persist,
   syncFolderPath,
   syncNowDisabled = false,
+  hideSyncAction = false,
 }) => {
   const _ = useTranslation();
   const { envConfig } = useEnv();
@@ -324,40 +327,42 @@ const FileSyncForm: React.FC<FileSyncFormProps> = ({
             ]}
           />
         </SettingsRow>
-        <SettingsRow
-          asLabel={false}
-          label={
-            syncProgressLabel
-              ? syncProgressLabel
-              : stored.lastSyncedAt
-                ? _('Synced {{time}}', { time: dayjs(stored.lastSyncedAt).fromNow() })
-                : _('Never synced')
-          }
-          description={
-            syncProgressDetail ? (
-              <span className='line-clamp-1'>{syncProgressDetail}</span>
-            ) : undefined
-          }
-        >
-          <button
-            type='button'
-            onClick={handleSyncNow}
-            disabled={isSyncing || syncNowDisabled}
-            className={clsx(
-              'btn btn-ghost btn-sm eink-bordered min-h-9 gap-1.5 px-3',
-              (isSyncing || syncNowDisabled) && 'opacity-60',
-            )}
-            title={_('Sync now')}
-            aria-label={_('Sync now')}
+        {!hideSyncAction && (
+          <SettingsRow
+            asLabel={false}
+            label={
+              syncProgressLabel
+                ? syncProgressLabel
+                : stored.lastSyncedAt
+                  ? _('Synced {{time}}', { time: dayjs(stored.lastSyncedAt).fromNow() })
+                  : _('Never synced')
+            }
+            description={
+              syncProgressDetail ? (
+                <span className='line-clamp-1'>{syncProgressDetail}</span>
+              ) : undefined
+            }
           >
-            {isSyncing ? (
-              <span className='loading loading-spinner loading-xs' />
-            ) : (
-              <MdCloudSync className='h-4 w-4' />
-            )}
-            {_('Sync now')}
-          </button>
-        </SettingsRow>
+            <button
+              type='button'
+              onClick={handleSyncNow}
+              disabled={isSyncing || syncNowDisabled}
+              className={clsx(
+                'btn btn-ghost btn-sm eink-bordered min-h-9 gap-1.5 px-3',
+                (isSyncing || syncNowDisabled) && 'opacity-60',
+              )}
+              title={_('Sync now')}
+              aria-label={_('Sync now')}
+            >
+              {isSyncing ? (
+                <span className='loading loading-spinner loading-xs' />
+              ) : (
+                <MdCloudSync className='h-4 w-4' />
+              )}
+              {_('Sync now')}
+            </button>
+          </SettingsRow>
+        )}
       </BoxedList>
     </div>
   );

@@ -303,6 +303,15 @@ const S3Form: React.FC = () => {
         />
       </div>
 
+      <div className='pt-2'>
+        <FileSyncForm
+          kind='s3'
+          stored={stored}
+          persist={persistS3}
+          hideSyncAction
+        />
+      </div>
+
       <div className='flex items-center justify-end gap-2 pt-1'>
         {hasSavedConnection && (
           <button
