@@ -3735,5 +3735,11 @@
   "Sync files moved to the new folder.": "Arquivos de sincronização movidos para a nova pasta.",
   "Sync files copied to the new folder.": "Arquivos de sincronização copiados para a nova pasta.",
   "Sync folders merged. Run \"Sync now\" to finish combining changes.": "Pastas de sincronização mescladas. Clique em \"Sincronizar agora\" para concluir a combinação das alterações.",
-  "Sync folder updated.": "Pasta de sincronização atualizada."
+  "Sync folder updated.": "Pasta de sincronização atualizada.",
+  "Merge": "Mesclar",
+  "Keeps existing files in the destination folder and combines them with the previous folder.": "Mantém os arquivos já existentes na pasta de destino e combina com os da pasta anterior.",
+  "Transfers synchronization files to the new folder and removes them from the old folder.": "Transfere os arquivos de sincronização para a nova pasta e os remove da pasta antiga.",
+  "Duplicates synchronization files to the new folder and keeps the old folder intact.": "Duplica os arquivos de sincronização para a nova pasta e mantém a pasta antiga intacta.",
+  "Switches to the new folder without moving or copying any files.": "Apenas troca para a nova pasta sem mover nem copiar nenhum arquivo.",
+  "Applying...": "Aplicando..."
 }

@@ -33,6 +33,9 @@ const LocalFolderForm: React.FC = () => {
   const isActive = !!stored?.enabled && !!stored?.folder?.trim();
   const [isPicking, setIsPicking] = useState(false);
   const [isMigrating, setIsMigrating] = useState(false);
+  const [selectedMigrationMode, setSelectedMigrationMode] = useState<
+    SyncFolderMigrationMode | 'none'
+  >('move');
   const [pendingChange, setPendingChange] = useState<{
     oldFolder: string;
     newFolder: string;
@@ -81,6 +84,7 @@ const LocalFolderForm: React.FC = () => {
           hasSyncFilesInFolder(selected),
         ]);
         if (sourceHasFiles || targetHasSyncFiles) {
+          setSelectedMigrationMode(targetHasSyncFiles ? 'merge' : 'move');
           setPendingChange({
             oldFolder: previousFolder,
             newFolder: selected,
@@ -99,11 +103,11 @@ const LocalFolderForm: React.FC = () => {
     }
   };
 
-  const handleConfirmMigration = async (mode: SyncFolderMigrationMode | 'switch-only') => {
+  const handleConfirmMigration = async (mode: SyncFolderMigrationMode | 'none') => {
     if (!pendingChange || isMigrating) return;
     setIsMigrating(true);
     try {
-      if (mode !== 'switch-only') {
+      if (mode !== 'none') {
         await migrateSyncFolderFiles(pendingChange.oldFolder, pendingChange.newFolder, mode);
       }
       const msg =
@@ -269,46 +273,36 @@ const LocalFolderForm: React.FC = () => {
                 <span dir='ltr'>{pendingChange.newFolder}</span>
               </div>
             </div>
-            <div className='flex flex-col gap-2'>
-              {pendingChange.targetHasSyncFiles && (
-                <button
-                  type='button'
+            <div className='space-y-2'>
+              <label className='flex flex-col gap-1.5'>
+                <span className='text-base-content/70 text-xs font-medium'>{_('Action')}</span>
+                <select
+                  value={selectedMigrationMode}
                   disabled={isMigrating}
-                  onClick={() => handleConfirmMigration('merge')}
-                  className='btn btn-primary btn-sm min-h-10 justify-start text-left'
+                  onChange={(e) =>
+                    setSelectedMigrationMode(e.target.value as SyncFolderMigrationMode | 'none')
+                  }
+                  className='select select-bordered select-sm bg-base-100 w-full'
                 >
-                  {_('Merge (keep existing files in destination and combine)')}
-                </button>
-              )}
-              <button
-                type='button'
-                disabled={isMigrating}
-                onClick={() => handleConfirmMigration('move')}
-                className={clsx(
-                  'btn btn-sm min-h-10 justify-start text-left',
-                  pendingChange.targetHasSyncFiles ? 'btn-ghost border-base-300 border' : 'btn-primary',
-                )}
-              >
-                {_('Move (transfer sync files and remove from old folder)')}
-              </button>
-              <button
-                type='button'
-                disabled={isMigrating}
-                onClick={() => handleConfirmMigration('copy')}
-                className='btn btn-ghost border-base-300 btn-sm min-h-10 justify-start border text-left'
-              >
-                {_('Copy (duplicate sync files and keep old folder)')}
-              </button>
-              <button
-                type='button'
-                disabled={isMigrating}
-                onClick={() => handleConfirmMigration('switch-only')}
-                className='btn btn-ghost btn-sm text-base-content/70 min-h-9 justify-start text-left font-normal'
-              >
-                {_('Switch folder only (do not move or copy)')}
-              </button>
+                  {pendingChange.targetHasSyncFiles && (
+                    <option value='merge'>{_('Merge')}</option>
+                  )}
+                  <option value='move'>{_('Move')}</option>
+                  <option value='copy'>{_('Copy')}</option>
+                  <option value='none'>{_('None')}</option>
+                </select>
+              </label>
+              <p className='text-base-content/65 text-xs'>
+                {selectedMigrationMode === 'merge'
+                  ? _('Keeps existing files in the destination folder and combines them with the previous folder.')
+                  : selectedMigrationMode === 'move'
+                    ? _('Transfers synchronization files to the new folder and removes them from the old folder.')
+                    : selectedMigrationMode === 'copy'
+                      ? _('Duplicates synchronization files to the new folder and keeps the old folder intact.')
+                      : _('Switches to the new folder without moving or copying any files.')}
+              </p>
             </div>
-            <div className='flex justify-end pt-1'>
+            <div className='flex justify-end gap-2 pt-1'>
               <button
                 type='button'
                 disabled={isMigrating}
@@ -316,6 +310,14 @@ const LocalFolderForm: React.FC = () => {
                 className='btn btn-ghost btn-sm'
               >
                 {_('Cancel')}
+              </button>
+              <button
+                type='button'
+                disabled={isMigrating}
+                onClick={() => handleConfirmMigration(selectedMigrationMode)}
+                className='btn btn-primary btn-sm'
+              >
+                {isMigrating ? _('Applying...') : _('Confirm')}
               </button>
             </div>
           </div>
