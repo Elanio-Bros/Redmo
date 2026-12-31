@@ -33,8 +33,8 @@ env:
   NEXT_PUBLIC_FORK_GITHUB_REPO: ${{ github.repository }}
 
 jobs:
-  verify-web:
-    name: Verify TypeScript, Tests & Web Build
+  build-app:
+    name: Verify & Build Application Frontend
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository with submodules
@@ -56,8 +56,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Setup PDF.js vendor assets
-        run: pnpm --filter @readest/readest-app setup-pdfjs
+      - name: Setup vendor assets (PDF.js & SimpleCC)
+        run: pnpm --filter @readest/readest-app setup-vendors
 
       - name: TypeScript check
         run: pnpm --filter @readest/readest-app exec tsc --noEmit
@@ -70,12 +70,21 @@ jobs:
           src/__tests__/libs/comic-archive.test.ts
           src/__tests__/utils/tap-zones.test.ts
 
-      - name: Build Web bundle
-        run: pnpm --filter @readest/readest-app build-web
+      - name: Build Tauri frontend bundle (once for all platforms)
+        env:
+          NODE_OPTIONS: '--max-old-space-size=8192'
+        run: pnpm --filter @readest/readest-app build
+
+      - name: Upload compiled frontend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: apps/readest-app/out
+          retention-days: 1
 
   build-windows:
     name: Build Windows Installer (NSIS)
-    needs: verify-web
+    needs: build-app
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_windows == true)
     runs-on: windows-latest
     env:
@@ -104,15 +113,23 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-nsis-cargo
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Setup PDF.js vendor assets
-        run: pnpm --filter @readest/readest-app setup-pdfjs
+      - name: Download prebuilt frontend
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: apps/readest-app/out
 
       - name: Build Tauri Windows bundle
         working-directory: apps/readest-app
-        run: pnpm tauri build --bundles nsis
+        run: pnpm tauri build --bundles nsis --config src-tauri/tauri.ci-prebuilt.conf.json
 
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v4
@@ -122,23 +139,26 @@ jobs:
 
   build-linux:
     name: Build Linux Packages (AppImage & DEB)
-    needs: verify-web
+    needs: build-app
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_linux == true)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository with submodules
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Install Linux & libarchive build dependencies
+      - name: Install Linux & CEF build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            cmake pkg-config build-essential \
-            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libssl-dev libarchive-dev zlib1g-dev liblzma-dev libbz2-dev libzstd-dev \
-            patchelf
+            pkg-config g++ build-essential cmake \
+            libasound2-dev libclang-dev libfontconfig-dev \
+            libgtk-3-dev libwebkit2gtk-4.1 libwebkit2gtk-4.1-dev \
+            libjavascriptcoregtk-4.1 libjavascriptcoregtk-4.1-dev \
+            gir1.2-javascriptcoregtk-4.1 gir1.2-webkit2-4.1 \
+            libappindicator3-dev librsvg2-dev patchelf xdg-utils \
+            libssl-dev libarchive-dev zlib1g-dev liblzma-dev libbz2-dev libzstd-dev
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -154,15 +174,53 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-cef-cargo
+
+      - name: Install CEF Tauri CLI (from readest/tauri)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rev=6beeb209b5514f597a26f48b7a5b9fe4c59b5f12
+          marker="$HOME/.cargo/bin/.cargo-tauri-rev"
+          if [ -x "$HOME/.cargo/bin/cargo-tauri" ] && [ "$(cat "$marker" 2>/dev/null)" = "$rev" ]; then
+            echo "cargo-tauri at $rev already installed"
+            exit 0
+          fi
+          cargo install tauri-cli --git https://github.com/readest/tauri --rev "$rev" --locked --force
+          echo "$rev" > "$marker"
+
+      - name: Stage CEF AppImage runtime libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y libnss3 libpulse0 libspeechd2 libxkbcommon-x11-0
+          nss_dir=$(dirname "$(ls /usr/lib/*-linux-gnu/nss/libsoftokn3.so)")
+          lib_dir=${nss_dir%/nss}
+          sudo cp -f --remove-destination "$nss_dir"/*.so "$lib_dir/"
+          conf=apps/readest-app/src-tauri/tauri.conf.json
+          jq --arg d "$lib_dir" '.bundle.linux.appimage.files += {
+              "/usr/lib/libspeechd.so.2": ($d + "/libspeechd.so.2"),
+              "/usr/lib/libxkbcommon-x11.so.0": ($d + "/libxkbcommon-x11.so.0")
+            }' "$conf" > "$conf.tmp" && mv "$conf.tmp" "$conf"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Setup PDF.js vendor assets
-        run: pnpm --filter @readest/readest-app setup-pdfjs
+      - name: Download prebuilt frontend
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: apps/readest-app/out
 
       - name: Build Tauri Linux bundles
         working-directory: apps/readest-app
-        run: pnpm tauri build --bundles appimage,deb
+        env:
+          TAURI_CEF_CARGO: '1'
+          STRACE_MODE: '0'
+        run: pnpm tauri build --bundles appimage,deb --config src-tauri/tauri.ci-prebuilt.conf.json
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
@@ -174,7 +232,7 @@ jobs:
 
   build-android:
     name: Build Android APK (arm64)
-    needs: verify-web
+    needs: build-app
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_android == true)
     runs-on: ubuntu-latest
     steps:
@@ -186,22 +244,16 @@ jobs:
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: 'zulu'
           java-version: '17'
 
-      - name: Configure pre-installed Android SDK & NDK
-        shell: bash
-        run: |
-          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
-          if [ -z "$NDK_DIR" ] && [ -d "$SDK_DIR/ndk" ]; then
-            NDK_DIR=$(find "$SDK_DIR/ndk" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)
-          fi
-          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
-          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
-          echo "Using ANDROID_HOME=$SDK_DIR NDK_HOME=$NDK_DIR"
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android NDK 28
+        run: sdkmanager "ndk;28.2.13676358"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -219,21 +271,30 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: android-arm64-cargo
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Setup PDF.js vendor assets
-        run: pnpm --filter @readest/readest-app setup-pdfjs
+      - name: Download prebuilt frontend
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: apps/readest-app/out
 
       - name: Initialize Android project scaffolding
         working-directory: apps/readest-app
         shell: bash
         env:
-          NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
         run: |
           rm -rf src-tauri/gen/android
           pnpm tauri android init
-          git checkout -- src-tauri/gen/android
+          pnpm tauri icon src-tauri/icons/icon.png
+          git checkout -- src-tauri/gen/android src-tauri/icons
 
       - name: Decode Android keystore (optional)
         if: env.ANDROID_KEYSTORE_BASE64 != ''
@@ -241,21 +302,19 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > apps/readest-app/src-tauri/gen/android/release.jks
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           cat <<EOF > apps/readest-app/src-tauri/gen/android/keystore.properties
-          storeFile=release.jks
-          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          storeFile=$RUNNER_TEMP/release.jks
+          password=$ANDROID_KEYSTORE_PASSWORD
           keyAlias=$ANDROID_KEY_ALIAS
-          keyPassword=$ANDROID_KEY_PASSWORD
           EOF
 
       - name: Build Android APK
         working-directory: apps/readest-app
         env:
-          NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
-        run: pnpm tauri android build --apk -t aarch64
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+        run: pnpm tauri android build --apk -t aarch64 --config src-tauri/tauri.ci-prebuilt.conf.json
 
       - name: Rename APK with version & arch
         shell: bash
