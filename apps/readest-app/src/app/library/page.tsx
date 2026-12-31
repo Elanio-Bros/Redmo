@@ -308,6 +308,12 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       setCheckLastOpenBooks: s.setCheckLastOpenBooks,
     })),
   );
+  const { activeFileSyncKind, activeFileSync } = useFileSyncStore(
+    useShallow((s) => ({
+      activeFileSyncKind: s.activeKind,
+      activeFileSync: s.activeKind ? s.byKind[s.activeKind] : null,
+    })),
+  );
   const _ = useTranslation();
   const { selectFiles } = useFileSelector(appService, _);
   const {
@@ -2416,12 +2422,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     offlinePremiumLabel,
     onMetadataValueClick: handleMetadataValueClick,
   };
-  const { activeFileSyncKind, activeFileSync } = useFileSyncStore(
-    useShallow((s) => ({
-      activeFileSyncKind: s.activeKind,
-      activeFileSync: s.activeKind ? s.byKind[s.activeKind] : null,
-    })),
-  );
   const isBackgroundSyncing = isSyncing || isPullingLibrary || !!activeFileSync?.isSyncing;
 
   // The pinned Book Details sits on the end edge and takes its safe-area inset from the shelf.
