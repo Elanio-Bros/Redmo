@@ -650,7 +650,7 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
                     longPressTimerRef.current = setTimeout(() => {
                       suppressNextClickRef.current = true;
                       openShelfContextMenu(definition, x, y);
-                    }, 450);
+                    }, 1000);
                   }}
                   onPointerMove={(e) => {
                     const origin = longPressOriginRef.current;

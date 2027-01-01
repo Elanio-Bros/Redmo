@@ -207,7 +207,7 @@ export const BookshelfDragDrop = ({
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(draggable ? TouchSensor : PassiveTouchSensor, {
-      activationConstraint: { delay: 550, tolerance: 8 },
+      activationConstraint: { delay: 1300, tolerance: 10 },
     }),
   );
   const clearPending = () => {

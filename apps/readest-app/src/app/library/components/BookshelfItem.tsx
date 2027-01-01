@@ -492,7 +492,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   const opensInTab = isWebAppPlatform() && 'format' in item && !isSelectMode;
 
   const { pressing, handlers } = useLongPress({
-    threshold: 420,
+    threshold: 1000,
     touchLongPressMoveThreshold: LIBRARY_TOUCH_LONG_PRESS_MOVE_THRESHOLD,
     onLongPress: (pos) => {
       if (dragActiveRef.current || pressWasDragged.current) return;
@@ -504,7 +504,11 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
         setInAppMenuPosition(pos);
         return;
       }
-      handleSelectItem();
+      // In select mode, holding an item should select it (if not yet selected)
+      // so the user can drag/group it — never unselect an already-selected item.
+      if (!itemSelected) {
+        handleSelectItem();
+      }
     },
     onTap: (e) => {
       if (dragActive || pressWasDragged.current) return;
@@ -518,7 +522,9 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
       } else if (appService?.hasContextMenu) {
         handleContextMenu({ x: e.clientX, y: e.clientY });
       } else if (appService?.isAndroidApp) {
-        handleSelectItem();
+        if (!itemSelected) {
+          handleSelectItem();
+        }
       }
     },
   });
