@@ -113,4 +113,73 @@ describe('githubReleaseUpdater', () => {
 
     expect(resolved).toBeNull();
   });
+
+  it('detects a republished build with the same tag when commit SHA differs', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        tag_name: 'v1.2.0',
+        target_commitish: 'abcdef1234567890abcdef1234567890abcdef12',
+        published_at: '2026-12-31T12:00:00Z',
+        assets: SAMPLE_ASSETS,
+      }),
+    });
+
+    const updated = await checkGitHubReleaseUpdate({
+      currentVersion: '1.2.0',
+      currentBuildSha: '1111111111111111111111111111111111111111',
+      os: 'android',
+      arch: 'aarch64',
+      repo: 'user/repo',
+      fetchFn: mockFetch as unknown as typeof fetch,
+    });
+    expect(updated?.version).toBe('1.2.0');
+    expect(updated?.isRepublishedBuild).toBe(true);
+
+    const same = await checkGitHubReleaseUpdate({
+      currentVersion: '1.2.0',
+      currentBuildSha: 'abcdef1234567890abcdef1234567890abcdef12',
+      os: 'android',
+      arch: 'aarch64',
+      repo: 'user/repo',
+      fetchFn: mockFetch as unknown as typeof fetch,
+    });
+    expect(same).toBeNull();
+  });
+
+  it('detects a republished build with the same tag when asset updated_at is newer past grace window', async () => {
+    const assetsWithDate: GitHubReleaseAsset[] = SAMPLE_ASSETS.map((a) => ({
+      ...a,
+      updated_at: '2026-12-31T13:00:00Z',
+    }));
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        tag_name: 'v1.2.0',
+        assets: assetsWithDate,
+      }),
+    });
+
+    const updated = await checkGitHubReleaseUpdate({
+      currentVersion: '1.2.0',
+      currentBuildTime: '2026-12-31T12:00:00Z',
+      os: 'android',
+      arch: 'aarch64',
+      repo: 'user/repo',
+      fetchFn: mockFetch as unknown as typeof fetch,
+    });
+    expect(updated?.isRepublishedBuild).toBe(true);
+
+    const withinGrace = await checkGitHubReleaseUpdate({
+      currentVersion: '1.2.0',
+      currentBuildTime: '2026-12-31T12:55:00Z',
+      os: 'android',
+      arch: 'aarch64',
+      repo: 'user/repo',
+      fetchFn: mockFetch as unknown as typeof fetch,
+    });
+    expect(withinGrace).toBeNull();
+  });
 });

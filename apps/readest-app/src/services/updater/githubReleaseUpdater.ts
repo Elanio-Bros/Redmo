@@ -3,14 +3,18 @@ import { FORK_BRANDING, getForkGitHubReleaseRepo } from '@/fork/branding';
 import { isUpdateNewer } from '@/utils/version';
 
 export interface GitHubReleaseAsset {
+  id?: number;
   name: string;
   browser_download_url: string;
   size?: number;
   content_type?: string;
+  updated_at?: string;
+  digest?: string;
 }
 
 export interface GitHubReleasePayload {
   tag_name: string;
+  target_commitish?: string;
   name?: string;
   body?: string;
   html_url?: string;
@@ -32,6 +36,11 @@ export interface ResolvedGitHubReleaseUpdate {
   downloadUrl: string;
   size?: number;
   kind: 'apk' | 'exe' | 'msi' | 'appimage' | 'deb';
+  assetId?: number;
+  assetUpdatedAt?: string;
+  assetDigest?: string;
+  /** True when the tag version matches the installed version, but the build SHA or asset timestamp is newer. */
+  isRepublishedBuild?: boolean;
 }
 
 export const normalizeReleaseVersion = (tagName: string): string => {
@@ -164,8 +173,36 @@ export const parseGitHubReleaseNotes = (body?: string): string[] => {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+// Buffer so the normal CI build+upload duration does not flag the freshly
+// built binary as an older build of its own release.
+const REPUBLISHED_ASSET_GRACE_MS = 10 * 60 * 1000;
+const HEX_SHA_RE = /^[0-9a-f]{7,40}$/i;
+
+export const isSameVersionRepublishedBuild = (
+  release: Pick<GitHubReleasePayload, 'target_commitish'>,
+  asset: Pick<GitHubReleaseAsset, 'updated_at'>,
+  params: { currentBuildSha?: string; currentBuildTime?: string },
+): boolean => {
+  const localSha = params.currentBuildSha?.trim().toLowerCase();
+  const remoteRef = release.target_commitish?.trim().toLowerCase();
+  if (localSha && remoteRef && HEX_SHA_RE.test(localSha) && HEX_SHA_RE.test(remoteRef)) {
+    const matches = remoteRef.startsWith(localSha) || localSha.startsWith(remoteRef);
+    return !matches;
+  }
+
+  const localTime = params.currentBuildTime ? Date.parse(params.currentBuildTime) : NaN;
+  const assetTime = asset.updated_at ? Date.parse(asset.updated_at) : NaN;
+  if (Number.isFinite(localTime) && Number.isFinite(assetTime)) {
+    return assetTime - localTime > REPUBLISHED_ASSET_GRACE_MS;
+  }
+
+  return false;
+};
+
 export const checkGitHubReleaseUpdate = async (params: {
   currentVersion: string;
+  currentBuildSha?: string;
+  currentBuildTime?: string;
   os: string;
   arch: string;
   isAppImage?: boolean;
@@ -200,7 +237,11 @@ export const checkGitHubReleaseUpdate = async (params: {
   if (!release || release.draft || !release.tag_name) return null;
 
   const latestVersion = normalizeReleaseVersion(release.tag_name);
-  if (!isReleaseVersionNewer(latestVersion, params.currentVersion)) {
+  const currentVersion = normalizeReleaseVersion(params.currentVersion);
+  const isNewerVersion = isReleaseVersionNewer(latestVersion, currentVersion);
+  const isSameVersion = latestVersion === currentVersion;
+
+  if (!isNewerVersion && !isSameVersion) {
     return null;
   }
 
@@ -210,15 +251,25 @@ export const checkGitHubReleaseUpdate = async (params: {
   });
   if (!picked) return null;
 
+  let isRepublishedBuild = false;
+  if (!isNewerVersion) {
+    isRepublishedBuild = isSameVersionRepublishedBuild(release, picked.asset, params);
+    if (!isRepublishedBuild) return null;
+  }
+
   return {
     repo,
     version: latestVersion,
-    pubDate: release.published_at || new Date().toISOString(),
+    pubDate: picked.asset.updated_at || release.published_at || new Date().toISOString(),
     notes: release.body || '',
     releaseUrl: release.html_url || `https://github.com/${repo}/releases/latest`,
     assetName: picked.asset.name,
     downloadUrl: picked.asset.browser_download_url,
     size: picked.asset.size,
     kind: picked.kind,
+    assetId: picked.asset.id,
+    assetUpdatedAt: picked.asset.updated_at,
+    assetDigest: picked.asset.digest,
+    ...(isRepublishedBuild ? { isRepublishedBuild: true } : {}),
   };
 };

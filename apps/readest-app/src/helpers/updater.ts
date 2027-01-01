@@ -167,6 +167,8 @@ export const checkForAppUpdates = async (
     try {
       const resolved: ResolvedGitHubReleaseUpdate | null = await checkGitHubReleaseUpdate({
         currentVersion: getAppVersion(),
+        currentBuildSha: process.env['NEXT_PUBLIC_BUILD_SHA'],
+        currentBuildTime: process.env['NEXT_PUBLIC_BUILD_TIME'],
         os: osType(),
         arch: osArch(),
         isAppImage: Boolean((window as { __READEST_IS_APPIMAGE?: boolean }).__READEST_IS_APPIMAGE),
