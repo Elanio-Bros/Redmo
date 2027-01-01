@@ -11,7 +11,6 @@ export type ToastType = 'info' | 'success' | 'warning' | 'error';
 // The top bar a `toast-top` toast has to clear, plus the gap daisyUI 4 drew as
 // `.toast` padding. daisyUI 5 moved that padding into the insets, which the
 // `top` below overrides, so the toast carries the gap itself.
-const TOP_BAR_HEIGHT = 44;
 const TOAST_GAP = 16;
 // daisyUI's `.toast-end` gap (`inset-inline-end: 1rem`), which the inline
 // `right` below re-applies on top of the safe-area inset.
@@ -114,13 +113,11 @@ export const Toast = () => {
     action: toastAction,
   } = toast;
   const { Icon, color } = TOAST_ICONS[toastType];
-  // Not `toast-center`: daisyUI 5 pushes it off the start of a right-to-left screen.
-  const isAtBottom = toastAction && toastType === 'info';
-  const positionClass = isAtBottom
+  // Place all toasts discreetly at the bottom so they never cover the header bar.
+  const isInfoWithAction = Boolean(toastAction && toastType === 'info');
+  const positionClass = isInfoWithAction
     ? 'toast-bottom inset-x-0 mx-auto'
-    : toastType === 'info'
-      ? 'toast-middle inset-x-0 mx-auto'
-      : 'toast-top sm:toast-end max-sm:inset-x-0 max-sm:mx-auto';
+    : 'toast-bottom sm:toast-end max-sm:inset-x-0 max-sm:mx-auto';
 
   return (
     <div
@@ -136,10 +133,7 @@ export const Toast = () => {
         isVisible ? 'opacity-100' : 'opacity-0',
       )}
       style={{
-        top: positionClass.includes('toast-top')
-          ? `${(safeAreaInsets?.top || 0) + TOP_BAR_HEIGHT + TOAST_GAP}px`
-          : undefined,
-        bottom: isAtBottom ? `${(safeAreaInsets?.bottom || 0) + TOAST_GAP}px` : undefined,
+        bottom: `${(safeAreaInsets?.bottom || 0) + TOAST_GAP}px`,
         // Keep a trailing toast clear of a right-side status strip (iPhone
         // Duo, #6307). Below `sm` the toast is centered, so leave `right`
         // unset there or it fights the centering.
@@ -157,7 +151,7 @@ export const Toast = () => {
         )}
       >
         {/* Icon, centered on the first line of the message */}
-        {!isAtBottom && (
+        {!isInfoWithAction && (
           <span
             className={clsx(
               'flex h-6 shrink-0 items-center sm:h-5',

@@ -78,14 +78,25 @@ export const useOpenBook = ({ setLoading, handleBookDownload }: UseOpenBookOptio
         ) {
           const available = await appService?.isBookAvailable(book);
           if (!available) {
-            eventDispatcher.dispatch('toast', {
-              message: _(
-                'Book file no longer exists. Confirm deletion to remove it from the library.',
-              ),
-              type: 'info',
-            });
-            eventDispatcher.dispatch('delete-books', { ids: [book.hash] });
-            return false;
+            // After restoring a backup across devices (e.g. PC -> Android), the
+            // stored `filePath` may point to the old device's disk while the
+            // actual book file was extracted into Books/<hash>/. Recover by
+            // probing the internal copy before prompting deletion.
+            const internalSize = await appService
+              ?.getBookFileSize({ ...book, filePath: undefined })
+              .catch(() => null);
+            if (internalSize != null && internalSize > 0) {
+              book.filePath = undefined;
+            } else {
+              eventDispatcher.dispatch('toast', {
+                message: _(
+                  'Book file no longer exists. Confirm deletion to remove it from the library.',
+                ),
+                type: 'info',
+              });
+              eventDispatcher.dispatch('delete-books', { ids: [book.hash] });
+              return false;
+            }
           }
         }
         const available = await makeBookAvailable(book);

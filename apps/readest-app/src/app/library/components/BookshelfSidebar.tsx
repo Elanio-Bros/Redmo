@@ -640,29 +640,31 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
                     e.stopPropagation();
                     openShelfContextMenu(definition, e.clientX, e.clientY);
                   }}
-                  onTouchStart={(e) => {
-                    const touch = e.touches[0];
-                    if (!touch) return;
+                  onPointerDown={(e) => {
+                    if (e.pointerType === 'mouse' && e.button !== 0) return;
+                    suppressNextClickRef.current = false;
                     clearLongPress();
-                    longPressOriginRef.current = { x: touch.clientX, y: touch.clientY };
+                    longPressOriginRef.current = { x: e.clientX, y: e.clientY };
+                    const x = e.clientX;
+                    const y = e.clientY;
                     longPressTimerRef.current = setTimeout(() => {
                       suppressNextClickRef.current = true;
-                      openShelfContextMenu(definition, touch.clientX, touch.clientY);
-                    }, 480);
+                      openShelfContextMenu(definition, x, y);
+                    }, 450);
                   }}
-                  onTouchMove={(e) => {
-                    const touch = e.touches[0];
+                  onPointerMove={(e) => {
                     const origin = longPressOriginRef.current;
-                    if (!touch || !origin) return;
+                    if (!origin) return;
                     if (
-                      Math.abs(touch.clientX - origin.x) > 10 ||
-                      Math.abs(touch.clientY - origin.y) > 10
+                      Math.abs(e.clientX - origin.x) > 10 ||
+                      Math.abs(e.clientY - origin.y) > 10
                     ) {
                       clearLongPress();
                     }
                   }}
-                  onTouchEnd={clearLongPress}
-                  onTouchCancel={clearLongPress}
+                  onPointerUp={clearLongPress}
+                  onPointerCancel={clearLongPress}
+                  onPointerLeave={clearLongPress}
                   aria-current={isSelected ? 'page' : undefined}
                   title={isCompact ? `${label} (${count})` : undefined}
                   className={clsx(
@@ -818,8 +820,7 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
           />
           <aside
             className={clsx(
-              'bg-base-100 border-base-300/80 eink-bordered relative z-10 flex h-full max-w-[85vw] flex-col border-e shadow-xl',
-              !isResizing && 'not-eink:transition-[width] duration-150',
+              'bg-base-100 border-base-300/80 eink-bordered relative z-10 flex h-full max-w-[85vw] flex-col overscroll-contain border-e shadow-xl',
             )}
             style={{
               width: `${mobileWidthPx}px`,

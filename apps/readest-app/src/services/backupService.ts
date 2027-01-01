@@ -847,6 +847,17 @@ async function restoreLibraryEntries(
         await appService.createDir(bookDir, 'Books');
       }
       bulkEntries.push(...bookFileEntries);
+      // Drop stale in-place paths from another device/OS when the backup
+      // archive actually carries the book file into Books/<hash>/.
+      const hasBundledFile = bookFileEntries.some((e) => {
+        if (e.filename.lastIndexOf('/') !== bookDir.length) return false;
+        const ext = e.filename.split('.').pop()?.toLowerCase() ?? '';
+        return BOOK_EXTS.has(ext);
+      });
+      if (backupBook.filePath && hasBundledFile) {
+        const pathExists = await appService.exists(backupBook.filePath, 'None').catch(() => false);
+        if (!pathExists) backupBook.filePath = undefined;
+      }
       currentBooks.push(backupBook);
       currentBooksMap.set(backupBook.hash, backupBook);
       booksAdded++;

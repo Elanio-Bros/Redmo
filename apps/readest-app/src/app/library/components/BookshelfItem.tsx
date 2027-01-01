@@ -492,7 +492,8 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   const opensInTab = isWebAppPlatform() && 'format' in item && !isSelectMode;
 
   const { pressing, handlers } = useLongPress({
-    touchLongPressMoveThreshold: dragEnabled ? undefined : LIBRARY_TOUCH_LONG_PRESS_MOVE_THRESHOLD,
+    threshold: 420,
+    touchLongPressMoveThreshold: LIBRARY_TOUCH_LONG_PRESS_MOVE_THRESHOLD,
     onLongPress: (pos) => {
       if (dragActiveRef.current || pressWasDragged.current) return;
       if (useDirectBookContextMenu && !isSelectMode) {

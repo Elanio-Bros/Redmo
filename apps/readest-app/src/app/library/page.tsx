@@ -469,9 +469,14 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       params.delete('order');
       params.delete('thenSort');
       params.delete('thenOrder');
-      navigateToLibrary(router, params.toString());
+      if (typeof window !== 'undefined') {
+        const query = params.toString();
+        const pathname = window.location.pathname === '/' ? '/' : '/library';
+        window.history.replaceState(null, '', `${pathname}${query ? `?${query}` : ''}`);
+        sessionStorage.setItem('lastLibraryParams', query);
+      }
     },
-    [router],
+    [],
   );
 
   const handleSelectTab = useCallback(
@@ -488,10 +493,15 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           params.set('shelf', activeShelfId);
         }
       }
-      navigateToLibrary(router, params.toString());
+      if (typeof window !== 'undefined') {
+        const query = params.toString();
+        const pathname = window.location.pathname === '/' ? '/' : '/library';
+        window.history.replaceState(null, '', `${pathname}${query ? `?${query}` : ''}`);
+        sessionStorage.setItem('lastLibraryParams', query);
+      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [router, activeShelfId],
+    [activeShelfId],
   );
   const [loading, setLoading] = useState(false);
   const [importProgress, setImportProgress] = useState<{ done: number; total: number } | null>(
