@@ -12,6 +12,7 @@ import { TTSUtils } from '@/services/tts/TTSUtils';
 import type { VoiceLibrary } from '@/services/tts/voiceLibrary';
 import { useOnDeviceVoicesStore } from '@/store/onDeviceVoicesStore';
 import { getPagePreviewText, getSampleText } from '@/services/tts/voicePreviewText';
+import { eventDispatcher } from '@/utils/event';
 import { navigateToLogin, navigateToProfile } from '@/utils/nav';
 import { isSelfHostedServerConfigured } from '@/utils/supabase';
 import VoiceList, { getVoiceLanguageName } from '@/components/tts/VoiceList';
@@ -110,6 +111,13 @@ const TTSVoicesPage: React.FC<TTSVoicesPageProps> = ({
     if (!group.engine) return;
     TTSUtils.setDefaultVoice(group.engine, lang, voice.id);
     setDefaultVoice({ engine: group.engine, voiceId: voice.id });
+    preview.stop();
+    // The book being read aloud goes on with it, also after a preview paused it.
+    eventDispatcher.dispatch('tts-default-voice', {
+      engine: group.engine,
+      lang,
+      voiceId: voice.id,
+    });
     onDefaultChange();
   };
 
