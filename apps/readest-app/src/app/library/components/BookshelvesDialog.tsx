@@ -62,6 +62,7 @@ import { useMedianPageDurationsSecs } from '@/hooks/useMedianPageDurationSecs';
 import { useBookshelfDate } from '@/hooks/useBookshelfDate';
 import { useEnsureSettingsLoaded } from '@/hooks/useEnsureSettingsLoaded';
 import { useEnv } from '@/context/EnvContext';
+import { saveSysSettings } from '@/helpers/settings';
 import { eventDispatcher } from '@/utils/event';
 import {
   METADATA_SORT_BY_ORDER,
@@ -635,6 +636,24 @@ export function BookshelvesEditor({
       void flush();
     };
   }, [flush]);
+  const [showSortOptionsPicker, setShowSortOptionsPicker] = useState(false);
+  const visibleSortCriteria = useMemo(() => {
+    const raw =
+      settings.libraryVisibleSortCriteria && settings.libraryVisibleSortCriteria.length > 0
+        ? settings.libraryVisibleSortCriteria
+        : [LibrarySortByType.Title, LibrarySortByType.Updated, LibrarySortByType.Author];
+    const set = new Set<LibraryMetadataSortByType>(raw);
+    set.add(LibrarySortByType.Title);
+    return set;
+  }, [settings.libraryVisibleSortCriteria]);
+  const toggleVisibleSortCriterion = async (key: LibraryMetadataSortByType) => {
+    if (key === LibrarySortByType.Title) return;
+    const next = new Set(visibleSortCriteria);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    next.add(LibrarySortByType.Title);
+    await saveSysSettings(envConfig, 'libraryVisibleSortCriteria', Array.from(next));
+  };
   const sortLabels = Object.fromEntries(
     METADATA_SORT_BY_ORDER.map((value) => [value, _(BOOKSHELF_SORT_LABELS[value])]),
   ) as Record<LibraryMetadataSortByType, string>;
@@ -661,20 +680,6 @@ export function BookshelvesEditor({
         thenAscending: secondary ? secondary.ascending : true,
       },
       sortOrder: next,
-    });
-  };
-  const toggleShelfCustomSort = () => {
-    if (selectedSort.by === LibrarySortByType.Custom) {
-      applyShelfSortOrder(shelfPriorityOrder);
-      return;
-    }
-    update({
-      useGlobalSort: false,
-      customSortFallback:
-        selected.sort.by !== LibrarySortByType.Custom
-          ? selected.sort
-          : selected.customSortFallback,
-      sort: { ...selected.sort, by: LibrarySortByType.Custom },
     });
   };
   const toggleShelfSortDirection = (by: LibraryMetadataSortByType) => {
@@ -1227,26 +1232,74 @@ export function BookshelvesEditor({
                       checked={useGlobalSort}
                       onChange={() => update({ useGlobalSort: !useGlobalSort })}
                     />
-                    <SettingsSwitchRow
-                      label={_(BOOKSHELF_SORT_LABELS[LibrarySortByType.Custom])}
-                      disabled={useGlobalSort}
-                      checked={selectedSort.by === LibrarySortByType.Custom}
-                      onChange={toggleShelfCustomSort}
-                    />
                     <div
                       className={clsx(
                         'py-2 pe-4',
                         useGlobalSort && 'pointer-events-none opacity-50',
                       )}
                     >
+                      <div className='mb-2 flex items-center justify-between gap-2'>
+                        <button
+                          type='button'
+                          onClick={() => {
+                            applyShelfSortOrder(shelfPriorityOrder);
+                            update({ manualOrder: undefined, manualOrderUpdatedAt: undefined });
+                          }}
+                          className='text-primary hover:bg-primary/10 rounded-md px-2 py-1 text-xs font-semibold transition-colors'
+                        >
+                          {_('Reorganize')}
+                        </button>
+                      </div>
                       <SortPriorityList
-                        items={shelfPriorityOrder}
+                        items={shelfPriorityOrder.filter((item) => visibleSortCriteria.has(item.by))}
                         labels={sortLabels}
-                        dimmed={useGlobalSort || selectedSort.by === LibrarySortByType.Custom}
+                        dimmed={useGlobalSort}
                         autoLabel={_('Auto')}
-                        onReorder={applyShelfSortOrder}
+                        onReorder={(nextVisible) => {
+                          const visibleSet = new Set(nextVisible.map((c) => c.by));
+                          const hiddenTail = shelfPriorityOrder.filter(
+                            (c) => !visibleSet.has(c.by),
+                          );
+                          applyShelfSortOrder([...nextVisible, ...hiddenTail]);
+                        }}
                         onToggleDirection={toggleShelfSortDirection}
                       />
+                      <button
+                        type='button'
+                        onClick={() => setShowSortOptionsPicker((prev) => !prev)}
+                        className='text-base-content/70 hover:text-base-content hover:bg-base-200 mt-2 flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs font-medium transition-colors'
+                      >
+                        <span>{_('Choose sort options...')}</span>
+                        <span>{showSortOptionsPicker ? '▴' : '▾'}</span>
+                      </button>
+                      {showSortOptionsPicker && (
+                        <div className='mt-1 grid grid-cols-2 gap-1 px-1 pb-1'>
+                          {METADATA_SORT_BY_ORDER.map((key) => {
+                            const isTitle = key === LibrarySortByType.Title;
+                            const checked = visibleSortCriteria.has(key);
+                            return (
+                              <label
+                                key={key}
+                                className={clsx(
+                                  'flex items-center gap-1.5 rounded px-1.5 py-1 text-xs',
+                                  isTitle
+                                    ? 'cursor-default opacity-65'
+                                    : 'hover:bg-base-200 cursor-pointer',
+                                )}
+                              >
+                                <input
+                                  type='checkbox'
+                                  className='checkbox checkbox-xs'
+                                  checked={checked}
+                                  disabled={isTitle}
+                                  onChange={() => void toggleVisibleSortCriterion(key)}
+                                />
+                                <span className='truncate'>{sortLabels[key]}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </fieldset>

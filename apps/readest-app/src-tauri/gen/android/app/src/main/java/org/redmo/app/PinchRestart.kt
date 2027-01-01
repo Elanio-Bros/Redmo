@@ -1,4 +1,4 @@
-package io.github.elaniobros.redmo
+package org.redmo.app
 
 import android.view.MotionEvent
 import kotlin.math.abs

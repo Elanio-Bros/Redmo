@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MdCheckCircle, MdCheckCircleOutline, MdChevronRight, MdChevronLeft } from 'react-icons/md';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -36,6 +36,18 @@ const GroupItem: React.FC<GroupItemProps> = ({
   const groupLabel = group.localized ? _(group.displayName) : group.displayName;
   const { settings } = useSettingsStore();
   const iconSize15 = useResponsiveSize(15);
+  const showGroupProgress = settings.libraryShowGroupProgress !== false;
+  const groupAvgProgress = useMemo(() => {
+    const valid = group.books.filter((b) => !b.deletedAt);
+    if (valid.length === 0) return 0;
+    const total = valid.reduce((sum, b) => {
+      if (b.readingStatus === 'finished') return sum + 100;
+      const [cur, tot] = b.progress ?? [0, 0];
+      if (tot > 0) return sum + Math.min(100, Math.max(0, (cur / tot) * 100));
+      return sum;
+    }, 0);
+    return Math.round(total / valid.length);
+  }, [group.books]);
   // The start arrow sits on the right in an RTL UI; name each by its side.
   const isRtl = getDirFromUILanguage() === 'rtl';
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -211,12 +223,17 @@ const GroupItem: React.FC<GroupItemProps> = ({
           )}
         </div>
         {mode === 'list' && (
-          <div
-            title={groupLabel}
-            dir='auto'
-            className='text-base-content/75 w-28 min-w-24 max-w-40 overflow-hidden text-ellipsis text-base font-semibold [text-align:-webkit-match-parent] [text-align:match-parent]'
-          >
-            {groupLabel}
+          <div className='flex w-28 min-w-24 max-w-40 flex-col gap-0.5'>
+            <div
+              title={groupLabel}
+              dir='auto'
+              className='text-base-content/75 overflow-hidden text-ellipsis text-base font-semibold [text-align:-webkit-match-parent] [text-align:match-parent]'
+            >
+              {groupLabel}
+            </div>
+            {showGroupProgress && (
+              <span className='text-neutral-content text-xs font-medium'>{groupAvgProgress}%</span>
+            )}
           </div>
         )}
         {groupSelected && (
@@ -234,17 +251,31 @@ const GroupItem: React.FC<GroupItemProps> = ({
       </div>
       {mode === 'grid' && !coverOnly && (
         <div className={clsx('flex w-full flex-col pt-2')}>
-          <div className='min-w-0 flex-1'>
+          <div className='flex min-w-0 flex-1 items-baseline justify-between gap-1'>
             {/* Its own direction, as for book titles in BookItem. */}
             <h4
               title={groupLabel}
               dir='auto'
-              className='block overflow-hidden text-ellipsis whitespace-nowrap text-xs font-semibold [text-align:-webkit-match-parent] [text-align:match-parent]'
+              className='block min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-xs font-semibold [text-align:-webkit-match-parent] [text-align:match-parent]'
             >
               {groupLabel}
             </h4>
+            {showGroupProgress && (
+              <span className='text-neutral-content shrink-0 text-[11px] font-medium'>
+                {groupAvgProgress}%
+              </span>
+            )}
           </div>
-          <div className='placeholder' style={{ height: `${iconSize15}px` }}></div>
+          {showGroupProgress ? (
+            <div className='bg-base-300 mt-1 h-1 w-full overflow-hidden rounded-full'>
+              <div
+                className='bg-primary/70 h-full rounded-full transition-all duration-300'
+                style={{ width: `${groupAvgProgress}%` }}
+              />
+            </div>
+          ) : (
+            <div className='placeholder' style={{ height: `${iconSize15}px` }}></div>
+          )}
         </div>
       )}
     </div>

@@ -881,6 +881,19 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
       </BoxedList>
 
       <BoxedList title={_('Device')} data-setting-id='settings.control.device'>
+        {appService?.hasWindow && (
+          <SettingsSwitchRow
+            label={_('Open Book in New Window')}
+            checked={Boolean(settings.openBookInNewWindow)}
+            onChange={() => {
+              void saveSysSettings(
+                envConfig,
+                'openBookInNewWindow',
+                !settings.openBookInNewWindow,
+              );
+            }}
+          />
+        )}
         {appService?.hasOrientationLock && (
           <SettingsRow label={_('Orientation')}>
             <div className='flex gap-4'>

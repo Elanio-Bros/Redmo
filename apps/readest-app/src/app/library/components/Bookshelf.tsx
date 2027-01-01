@@ -15,6 +15,10 @@ import { useThemeStore } from '@/store/themeStore';
 import { useAutoFocus } from '@/hooks/useAutoFocus';
 import { useSettingsStore } from '@/store/settingsStore';
 import { isAbsBookOrphaned, useABSServerStore } from '@/store/absServerStore';
+import {
+  getActiveFileSyncBackends,
+  isReadestCloudStorageActive,
+} from '@/services/sync/cloudSyncProvider';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useOPDSShelfStore } from '@/store/opdsShelfStore';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -686,19 +690,31 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     deleteBook: (book: Book, syncBooks?: boolean) => Promise<boolean>,
   ) => {
     const run = ++deletionRunRef.current;
-    const concurrency = 20;
-
-    for (let i = 0; i < books.length && run === deletionRunRef.current; i += concurrency) {
-      const batch = books.slice(i, i + concurrency);
-      await Promise.all(batch.map((book) => deleteBook(book, false)));
-    }
-    handlePushLibrary();
-    // Cancel already closed this run's alert, and a newer run owns the one
-    // that may be open now.
-    if (run !== deletionRunRef.current) return;
+    // Close the alert and clear selection immediately so deletion runs in the
+    // background without blocking the UI or opening the reader.
     setSelectedBooks([]);
     setShowDeleteAlert(false);
     setShowSelectModeActions(true);
+    const concurrency = 6;
+    let deletedCount = 0;
+    setDeleteProgress({ done: 0, total: books.length });
+
+    try {
+      for (let i = 0; i < books.length && run === deletionRunRef.current; i += concurrency) {
+        const batch = books.slice(i, i + concurrency);
+        await Promise.all(batch.map((book) => deleteBook(book, false)));
+        deletedCount += batch.length;
+        if (run === deletionRunRef.current) {
+          setDeleteProgress({ done: Math.min(deletedCount, books.length), total: books.length });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 16));
+      }
+      handlePushLibrary();
+    } finally {
+      if (run === deletionRunRef.current) {
+        setDeleteProgress(null);
+      }
+    }
   };
 
   // Toggling "purge all reading data" on the confirmation routes the whole
@@ -738,6 +754,41 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const groupSelectedBooks = () => {
     setShowSelectModeActions(false);
     setShowGroupingModal(true);
+  };
+
+  const ungroupBooksByHashes = useCallback(
+    async (hashes: string[]) => {
+      if (hashes.length === 0) return;
+      const hashSet = new Set(hashes);
+      const now = Date.now();
+      const booksToUpdate = libraryBooks
+        .filter((b) => !b.deletedAt && hashSet.has(b.hash) && (b.groupId || b.groupName))
+        .map((b) => {
+          const currentName = b.groupName ?? '';
+          const slashIdx = currentName.lastIndexOf('/');
+          const parentName = slashIdx > 0 ? currentName.slice(0, slashIdx) : '';
+          return {
+            ...b,
+            groupId: parentName ? md5Fingerprint(parentName) : undefined,
+            groupName: parentName || undefined,
+            groupUpdatedAt: now,
+          };
+        });
+      if (booksToUpdate.length === 0) return;
+      await updateBooks(envConfig, booksToUpdate);
+      eventDispatcher.dispatch('toast', {
+        type: 'success',
+        message: _('Ungrouped {{count}} book(s)', { count: booksToUpdate.length }),
+        timeout: 2000,
+      });
+    },
+    [envConfig, libraryBooks, updateBooks, _],
+  );
+
+  const ungroupSelectedBooks = async () => {
+    const hashes = expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems);
+    await ungroupBooksByHashes(hashes);
+    handleSetSelectMode(false);
   };
 
   const tagSelectedBooks = () => {
@@ -1045,10 +1096,34 @@ const Bookshelf: React.FC<BookshelfProps> = ({
 
   useEffect(() => {
     eventDispatcher.on('delete-books', handleDeleteBooksIntent);
+    const handleUngroupIntent = (event: CustomEvent) => {
+      const ids = (event.detail as { ids?: string[] } | undefined)?.ids ?? [];
+      void ungroupBooksByHashes(ids);
+    };
+    const handleTagIntent = (event: CustomEvent) => {
+      const ids = (event.detail as { ids?: string[] } | undefined)?.ids ?? [];
+      if (ids.length > 0) setTagBookHashes(ids);
+    };
+    const handleStatusIntent = (event: CustomEvent) => {
+      const ids = (event.detail as { ids?: string[] } | undefined)?.ids ?? [];
+      if (ids.length > 0) {
+        if (!isSelectMode) handleSetSelectMode(true);
+        setSelectedBooks(ids);
+        setShowStatusAlert(true);
+        setShowSelectModeActions(false);
+      }
+    };
+    eventDispatcher.on('ungroup-books', handleUngroupIntent);
+    eventDispatcher.on('tag-books', handleTagIntent);
+    eventDispatcher.on('status-books', handleStatusIntent);
     return () => {
       eventDispatcher.off('delete-books', handleDeleteBooksIntent);
+      eventDispatcher.off('ungroup-books', handleUngroupIntent);
+      eventDispatcher.off('tag-books', handleTagIntent);
+      eventDispatcher.off('status-books', handleStatusIntent);
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ungroupBooksByHashes, isSelectMode]);
 
   const { user, token } = useAuth();
   const [shareDialogBook, setShareDialogBook] = useState<Book | null>(null);
@@ -1248,8 +1323,11 @@ const Bookshelf: React.FC<BookshelfProps> = ({
 
   const dropPending = useRef(false);
   const [savingOrder, setSavingOrder] = useState(false);
+  const [deleteProgress, setDeleteProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
   const dragDisabled =
-    isSelectMode || savingOrder || !!queryTerm || !!contentSearch?.query.trim() || !appService;
+    savingOrder || !!queryTerm || !!contentSearch?.query.trim() || !appService;
   const handleBookshelfDrop = useCallback(
     async ({ source, target, shelf, mode }: BookshelfDrop) => {
       if (dropPending.current) return;
@@ -1261,15 +1339,38 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         const grouping = resolveBookshelfGroupBy(shelf, globalGroupBy);
         const parent = grouping === 'group' ? manualGroupName || '' : groupId;
         const scope = bookshelfOrderScope(grouping, parent);
+        const isSelectedItem = (candidate: Book | BooksGroup) =>
+          'hash' in candidate
+            ? selectedBookSet.has(candidate.hash)
+            : selectedBookSet.has(candidate.id) ||
+              (candidate.books.length > 0 &&
+                candidate.books.every((b) => selectedBookSet.has(b.hash)));
+        const multiSelectedItems =
+          isSelectMode && selectedBooks.length > 1 && isSelectedItem(source)
+            ? section.items.filter(isSelectedItem)
+            : [source];
+        const movingItemIds = multiSelectedItems.map(bookshelfItemId);
+        const movingItemIdSet = new Set(movingItemIds);
+
         if (mode === 'parent') {
           if (grouping !== 'group' || !manualGroupName) return;
-          const moved = moveBookshelfItemToParent(
-            source,
-            manualGroupName,
-            useLibraryStore.getState().library,
-          );
-          if (!moved?.books.length) return;
-          const parentScope = bookshelfOrderScope('group', moved.parent);
+          const allMovedBooks: Book[] = [];
+          const allMovedIds: string[] = [];
+          let targetParent = '';
+          let primaryRename: { from: string; to: string } | undefined;
+          const currentLib = useLibraryStore.getState().library;
+          for (const itemToMove of multiSelectedItems) {
+            const moved = moveBookshelfItemToParent(itemToMove, manualGroupName, currentLib);
+            if (!moved?.books.length) continue;
+            targetParent = moved.parent;
+            allMovedBooks.push(...moved.books);
+            allMovedIds.push(moved.itemId);
+            if (!primaryRename && moved.oldGroupName && moved.newGroupName) {
+              primaryRename = { from: moved.oldGroupName, to: moved.newGroupName };
+            }
+          }
+          if (!allMovedBooks.length) return;
+          const parentScope = bookshelfOrderScope('group', targetParent);
           const result = unscopedGroup
             ? { definition: shelf, books: visibleBooks, matching: visibleBooks.length, excluded: 0 }
             : results.find((result) => result.definition.id === shelf.id);
@@ -1279,8 +1380,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                 { libraryGroupBy: globalGroupBy },
                 uiLanguage,
                 pageDurations,
-                moved.parent ? md5Fingerprint(moved.parent) : '',
-                moved.parent,
+                targetParent ? md5Fingerprint(targetParent) : '',
+                targetParent,
               )
             : [];
           const base = readBookshelves(useSettingsStore.getState().settings);
@@ -1288,24 +1389,23 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             .getState()
             .getGroups()
             .map((group) => group.name);
+          const movedIdSet = new Set(allMovedIds);
           const draft = base.map((current): BookshelfDefinition => {
-            const renamed =
-              moved.oldGroupName && moved.newGroupName
-                ? renameBookshelfGroupOrder(
-                    current.manualOrder,
-                    names,
-                    moved.oldGroupName,
-                    moved.newGroupName,
-                  )
-                : current.manualOrder;
-            const renamedTimes =
-              moved.oldGroupName && moved.newGroupName
-                ? renameBookshelfOrderTimes(
-                    current.manualOrderUpdatedAt,
-                    moved.oldGroupName,
-                    moved.newGroupName,
-                  )
-                : current.manualOrderUpdatedAt;
+            const renamed = primaryRename
+              ? renameBookshelfGroupOrder(
+                  current.manualOrder,
+                  names,
+                  primaryRename.from,
+                  primaryRename.to,
+                )
+              : current.manualOrder;
+            const renamedTimes = primaryRename
+              ? renameBookshelfOrderTimes(
+                  current.manualOrderUpdatedAt,
+                  primaryRename.from,
+                  primaryRename.to,
+                )
+              : current.manualOrderUpdatedAt;
             if (current.id !== shelf.id)
               return renamed === current.manualOrder
                 ? current
@@ -1316,13 +1416,12 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                 manualOrder[scope] = mergeBookshelfVisibleOrder(
                   section.items,
                   renamed[scope],
-                ).filter((id) => id !== bookshelfItemId(source) && id !== moved.itemId);
-              // The moved item lands right after the group it left.
+                ).filter((id) => !movingItemIdSet.has(id) && !movedIdSet.has(id));
               const order = mergeBookshelfVisibleOrder(parentItems, renamed?.[parentScope]).filter(
-                (id) => id !== moved.itemId,
+                (id) => !movedIdSet.has(id),
               );
               const group = order.indexOf(`g:${md5Fingerprint(manualGroupName)}`);
-              order.splice(group < 0 ? order.length : group + 1, 0, moved.itemId);
+              order.splice(group < 0 ? order.length : group + 1, 0, ...allMovedIds);
               manualOrder[parentScope] = order;
             }
             return {
@@ -1331,19 +1430,14 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               manualOrderUpdatedAt: renamedTimes,
             };
           });
-          parentAfterMove.current = { groupId, parent: moved.parent };
-          await saveBookshelfGroupChanges(
-            envConfig,
-            base,
-            draft,
-            moved.books,
-            moved.oldGroupName && moved.newGroupName
-              ? { from: moved.oldGroupName, to: moved.newGroupName }
-              : undefined,
-          );
+          parentAfterMove.current = { groupId, parent: targetParent };
+          await saveBookshelfGroupChanges(envConfig, base, draft, allMovedBooks, primaryRename);
           return;
         }
-        const grouped =
+        const targetItemId = bookshelfItemId(target);
+        if (multiSelectedItems.length > 1 && movingItemIdSet.has(targetItemId)) return;
+
+        let grouped =
           mode === 'group' && 'hash' in source && grouping === 'group'
             ? groupDroppedBook(
                 source,
@@ -1353,22 +1447,129 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                 parent,
               )
             : null;
-        const update = (current: BookshelfDefinition): BookshelfDefinition => {
-          if (grouped && (shelf.sort.by !== 'custom' || !current.manualOrder?.[scope]))
-            return current;
-          let order = moveBookshelfItem(
-            section.items,
-            shelf.sort.by === 'custom' ? current.manualOrder?.[scope] : undefined,
-            bookshelfItemId(source),
-            bookshelfItemId(target),
-            mode === 'after',
+        if (mode === 'group' && !grouped && 'books' in source && 'books' in target && grouping === 'group') {
+          const targetName = target.name;
+          const now = Date.now();
+          const sourcePrefix = source.name;
+          const mergedBooks: Book[] = [];
+          const existingLib = useLibraryStore.getState().library;
+          const mergeSourceGroup = (srcGroup: BooksGroup) => {
+            const prefix = srcGroup.name;
+            if (targetName === prefix || targetName.startsWith(`${prefix}/`)) return;
+            const leaf = prefix.split('/').at(-1)!;
+            const newBase = `${targetName}/${leaf}`;
+            for (const b of existingLib) {
+              if (b.deletedAt) continue;
+              if (b.groupName === prefix || b.groupName?.startsWith(`${prefix}/`)) {
+                const subPath = b.groupName.slice(prefix.length);
+                const newName = `${newBase}${subPath}`;
+                mergedBooks.push({
+                  ...b,
+                  groupId: md5Fingerprint(newName),
+                  groupName: newName,
+                  groupUpdatedAt: now,
+                });
+              }
+            }
+          };
+          if (multiSelectedItems.length > 1) {
+            for (const itemToMerge of multiSelectedItems) {
+              if ('books' in itemToMerge) {
+                mergeSourceGroup(itemToMerge);
+              } else {
+                const orig = existingLib.find((b) => b.hash === itemToMerge.hash && !b.deletedAt);
+                if (orig) {
+                  mergedBooks.push({
+                    ...orig,
+                    groupId: md5Fingerprint(targetName),
+                    groupName: targetName,
+                    groupUpdatedAt: now,
+                  });
+                }
+              }
+            }
+          } else {
+            mergeSourceGroup(source);
+          }
+          // Deduplicate by book hash
+          const deduped = Array.from(new Map(mergedBooks.map((b) => [b.hash, b])).values());
+          if (deduped.length > 0 && sourcePrefix !== targetName) {
+            grouped = {
+              books: deduped,
+              groupId: md5Fingerprint(targetName),
+              groupName: targetName,
+            };
+          }
+        }
+        if (grouped && 'hash' in source && multiSelectedItems.length > 1) {
+          const extraHashes = multiSelectedItems
+            .filter((item): item is Book => 'hash' in item && item.hash !== source.hash)
+            .map((b) => b.hash);
+          const extraGroups = multiSelectedItems.filter(
+            (item): item is BooksGroup => 'books' in item,
           );
+          const extraSet = new Set(extraHashes);
+          const now = Date.now();
+          const existingLib = useLibraryStore.getState().library;
+          const extraUpdated = existingLib
+            .filter((b) => !b.deletedAt && extraSet.has(b.hash))
+            .map((b) => ({
+              ...b,
+              groupId: grouped!.groupId,
+              groupName: grouped!.groupName,
+              groupUpdatedAt: now,
+            }));
+          for (const srcGroup of extraGroups) {
+            const prefix = srcGroup.name;
+            if (grouped!.groupName === prefix || grouped!.groupName.startsWith(`${prefix}/`)) {
+              continue;
+            }
+            const leaf = prefix.split('/').at(-1)!;
+            const newBase = `${grouped!.groupName}/${leaf}`;
+            for (const b of existingLib) {
+              if (b.deletedAt) continue;
+              if (b.groupName === prefix || b.groupName?.startsWith(`${prefix}/`)) {
+                const subPath = b.groupName.slice(prefix.length);
+                const newName = `${newBase}${subPath}`;
+                extraUpdated.push({
+                  ...b,
+                  groupId: md5Fingerprint(newName),
+                  groupName: newName,
+                  groupUpdatedAt: now,
+                });
+              }
+            }
+          }
+          grouped.books = Array.from(
+            new Map([...grouped.books, ...extraUpdated].map((b) => [b.hash, b])).values(),
+          );
+        }
+        const update = (current: BookshelfDefinition): BookshelfDefinition => {
+          let order: string[];
+          if (multiSelectedItems.length > 1) {
+            const merged = mergeBookshelfVisibleOrder(
+              section.items,
+              shelf.sort.by === 'custom' ? current.manualOrder?.[scope] : undefined,
+            ).filter((id) => !movingItemIdSet.has(id));
+            const targetIdx = merged.indexOf(targetItemId);
+            const insertAt = targetIdx < 0 ? merged.length : mode === 'after' ? targetIdx + 1 : targetIdx;
+            merged.splice(insertAt, 0, ...movingItemIds);
+            order = merged;
+          } else {
+            order = moveBookshelfItem(
+              section.items,
+              shelf.sort.by === 'custom' ? current.manualOrder?.[scope] : undefined,
+              bookshelfItemId(source),
+              targetItemId,
+              mode === 'after',
+            );
+          }
           if (grouped) {
             const destination =
-              'books' in target ? bookshelfItemId(target) : `g:${grouped.groupId}`;
+              'books' in target ? targetItemId : `g:${grouped.groupId}`;
             order = order
-              .filter((id) => id !== bookshelfItemId(source))
-              .map((id) => (id === bookshelfItemId(target) ? destination : id));
+              .filter((id) => !movingItemIdSet.has(id))
+              .map((id) => (id === targetItemId ? destination : id));
           }
           return {
             ...current,
@@ -1414,6 +1615,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       visibleBooks,
       uiLanguage,
       pageDurations,
+      isSelectMode,
+      selectedBooks,
+      selectedBookSet,
       _,
     ],
   );
@@ -1449,10 +1653,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         <BookshelfDragItem
           item={item}
           shelf={shelf}
-          disabled={dragDisabled || shelf.sort.by !== 'custom'}
+          disabled={dragDisabled}
         >
           <BookshelfItem
-            dragEnabled={!dragDisabled && shelf.sort.by === 'custom'}
+            dragEnabled={!dragDisabled}
             item={item}
             mode={mode}
             masonry={shelf.layout === 'masonry'}
@@ -1608,6 +1812,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             disabled={dragDisabled}
             onDrop={handleBookshelfDrop}
             parentGroupName={manualGroupName}
+            selectedIds={isSelectMode ? selectedBooks : []}
           >
             <BookshelfStream
               {...bookshelfStreamKeys(searchParams?.toString() ?? '')}
@@ -1640,6 +1845,30 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           )}
         </div>
       )}
+      {deleteProgress && (
+        <div
+          role='status'
+          aria-live='polite'
+          className='bg-base-100/95 border-base-300 eink-bordered fixed bottom-4 end-4 z-50 flex max-w-xs items-center gap-2.5 rounded-full border px-3.5 py-2 shadow-lg backdrop-blur-sm'
+        >
+          <span className='loading loading-infinity loading-xs text-error shrink-0' />
+          <span className='truncate text-xs font-medium'>
+            {_('Deleting...')} ({deleteProgress.done}/{deleteProgress.total})
+          </span>
+          <button
+            type='button'
+            aria-label={_('Cancel')}
+            title={_('Cancel')}
+            onClick={() => {
+              deletionRunRef.current += 1;
+              setDeleteProgress(null);
+            }}
+            className='hover:bg-base-300/70 ms-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs leading-none opacity-70 hover:opacity-100'
+          >
+            ×
+          </button>
+        </div>
+      )}
       {loading && (
         <div className='fixed inset-0 z-50 flex items-center justify-center'>
           <Spinner loading />
@@ -1667,7 +1896,12 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             }
             sendNearbyEnabled={isTauriAppPlatform() && isLocalSendEnabled()}
             onSendNearby={sendSelectedNearby}
-            canDownload={downloadableBooks.length + absOfflineBooks.length > 0}
+            canDownload={
+              absOfflineBooks.length > 0 ||
+              (downloadableBooks.length > 0 &&
+                (isReadestCloudStorageActive(settings) ||
+                  getActiveFileSyncBackends(settings).some((kind) => kind !== 'local')))
+            }
             onOpen={openSelectedBooks}
             onAssignShelves={assignSelectedBooksToShelves}
             onRemoveFromShelf={
@@ -1677,6 +1911,17 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                 : undefined
             }
             onGroup={groupSelectedBooks}
+            onUngroup={
+              selectedBooks.some((id) => {
+                const expanded = expandBookshelfSelection([id], sortedBookshelfItems);
+                return expanded.some((h) => {
+                  const b = libraryBooks.find((book) => book.hash === h);
+                  return !!(b?.groupId || b?.groupName);
+                });
+              })
+                ? () => void ungroupSelectedBooks()
+                : undefined
+            }
             onTag={tagSelectedBooks}
             onDetails={openBookDetails}
             onStatus={showStatusSelection}
@@ -1685,7 +1930,16 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             onSend={sendSelectedBook}
             onPack={handlePackSelectedBooks}
             onMerge={onMergeBooks && (() => onMergeBooks(selectedEpubs))}
-            canMerge={selectedEpubs.length > 1 && selectedEpubs.length === selectedBooks.length}
+            canMerge={
+              selectedEpubs.length > 1 &&
+              selectedEpubs.length === selectedBooks.length &&
+              !sortedBookshelfItems.some(
+                (item) =>
+                  'books' in item &&
+                  (selectedBookSet.has(item.id) ||
+                    (item.books.length > 0 && item.books.every((b) => selectedBookSet.has(b.hash)))),
+              )
+            }
             onDelete={deleteSelectedBooks}
             onCancel={() => handleSetSelectMode(false)}
           />

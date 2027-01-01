@@ -40,14 +40,32 @@ const imageViewerGestures = new Map<string, ImageViewerGesture>();
 export const setImageViewerGesture = (bookKey: string, gesture: ImageViewerGesture) => {
   imageViewerGestures.set(bookKey, gesture);
 };
-export const getImageViewerGesture = (bookKey: string) => imageViewerGestures.get(bookKey) ?? 'tap';
+export const getImageViewerGesture = (bookKey: string) =>
+  imageViewerGestures.get(bookKey) ?? 'longPress';
 
-// A comic or PDF page is all image, so a tap there turns the page or shows the
-// toolbar unless the book is set to open its images on a tap (#7145).
+// Images open on a long press by default across all formats so casual taps
+// stay page turns / toolbar toggles unless the user opts into single-tap.
 export const resolveImageViewerGesture = (
   viewSettings: Pick<ViewSettings, 'imageViewerGesture'>,
-  isFixedLayout: boolean,
-): ImageViewerGesture => viewSettings.imageViewerGesture ?? (isFixedLayout ? 'longPress' : 'tap');
+  _isFixedLayout: boolean,
+): ImageViewerGesture => viewSettings.imageViewerGesture ?? 'longPress';
+
+// Tracks recent taps on highlights/notes (including PDF annotation layers) so
+// they always take priority over tap-zone page turns and toolbar toggles.
+const recentAnnotationTaps = new Map<string, number>();
+const ANNOTATION_TAP_SUPPRESSION_MS = 450;
+export const markAnnotationTap = (bookKey: string) => {
+  recentAnnotationTaps.set(bookKey, Date.now() + ANNOTATION_TAP_SUPPRESSION_MS);
+};
+export const wasRecentAnnotationTap = (bookKey: string) => {
+  const until = recentAnnotationTaps.get(bookKey);
+  if (!until) return false;
+  if (Date.now() > until) {
+    recentAnnotationTaps.delete(bookKey);
+    return false;
+  }
+  return true;
+};
 
 const imageHoldClicks = new Map<string, { target: EventTarget; until: number }>();
 export const setImageHoldClick = (bookKey: string, target: EventTarget | null) => {
@@ -733,6 +751,7 @@ export const handleClick = (
   const { windowX: tappedX } = getWindowPoint(event, event.view);
 
   const postSingleClick = () => {
+    if (wasRecentAnnotationTap(bookKey)) return;
     // Native captured-turn recognition is delivered through postMessage and
     // can land one task after the iframe touchend/click. Re-check ownership at
     // dispatch time so an early 1–6px claim cannot slip through that gap.
@@ -743,6 +762,13 @@ export const handleClick = (
       return;
     }
     const element = event.target as HTMLElement | null;
+    if (
+      element?.closest(
+        '[data-annotation-id], [data-note-id], .annotationLayer section, .textAnnotation, .popupAnnotation',
+      )
+    ) {
+      return;
+    }
     const footnoteSelector = [
       '.js_readerFooterNote',
       '.zhangyue-footnote',

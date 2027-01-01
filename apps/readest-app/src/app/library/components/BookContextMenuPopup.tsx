@@ -43,6 +43,7 @@ export const getContextMenuPosition = (point: Point, menu: Size, bounds: Bounds,
 export interface BookContextMenuItem {
   text: string;
   action: () => void;
+  destructive?: boolean;
 }
 
 interface BookContextMenuPopupProps {
@@ -101,16 +102,22 @@ const BookContextMenuPopup: React.FC<BookContextMenuPopupProps> = ({
           className='dropdown-content no-triangle bg-base-100 rounded-box relative! z-[1] mt-0! p-2 shadow-sm'
           onCancel={onClose}
         >
-          {items.map(({ text, action }) => (
-            <MenuItem
-              key={text}
-              noIcon
-              label={text}
-              onClick={() => {
-                onClose();
-                action();
-              }}
-            />
+          {items.map(({ text, action, destructive }) => (
+            <React.Fragment key={text}>
+              {destructive && (
+                <div className='border-base-300/60 my-1 border-t' role='separator' />
+              )}
+              <MenuItem
+                noIcon
+                label={text}
+                labelClass={destructive ? 'text-error' : undefined}
+                buttonClass={destructive ? 'hover:bg-error/10!' : undefined}
+                onClick={() => {
+                  onClose();
+                  action();
+                }}
+              />
+            </React.Fragment>
           ))}
         </Menu>
       </div>

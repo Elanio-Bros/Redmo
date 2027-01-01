@@ -336,7 +336,7 @@ export const DEFAULT_DROPBOX_SETTINGS = {
 export const DEFAULT_SYSTEM_SETTINGS: Partial<SystemSettings> = {
   keepLogin: false,
   alwaysOnTop: false,
-  openBookInNewWindow: true,
+  openBookInNewWindow: false,
   alwaysShowStatusBar: false,
   autoCheckUpdates: false,
   updateChannel: 'stable',
@@ -377,6 +377,7 @@ export const DEFAULT_SYSTEM_SETTINGS: Partial<SystemSettings> = {
   libraryThenSortBy: 'none',
   libraryThenSortAscending: true,
   libraryGroupBy: LibraryGroupByType.Group,
+  libraryShowGroupProgress: true,
   libraryGroupByExpanded: false,
   librarySortByExpanded: false,
   libraryCoverFit: 'crop',

@@ -737,6 +737,8 @@ export interface SystemSettings {
    * {@link autoImportFolders}.
    */
   autoImportFolderFormats?: Record<string, string[]>;
+  /** Target bookshelf ID for each watched folder (undefined = 'default'). */
+  autoImportFolderShelves?: Record<string, string>;
   /**
    * The "File size larger than" threshold (KB) chosen when each of
    * {@link autoImportFolders} was imported, keyed by the folder's path as
@@ -835,6 +837,22 @@ export interface SystemSettings {
   libraryThenSortAscending: boolean;
   /** Ordered list of unique metadata sort criteria (highest priority first) with per-criterion direction. */
   librarySortOrder?: LibrarySortCriterion[];
+  /** Subset of metadata sort criteria shown in the View menu's Sort by list (`title` is always included). */
+  libraryVisibleSortCriteria?: LibraryMetadataSortByType[];
+  /** Independent sort criterion used inside library groups (undefined = inherit top-level sort). */
+  libraryGroupSortBy?: LibrarySortByType;
+  /** Sort direction inside library groups when `libraryGroupSortBy` is set. */
+  libraryGroupSortAscending?: boolean;
+  /** Whether custom manual ordering is enabled inside library groups. */
+  libraryGroupSortCustom?: boolean;
+  /** Ordered list of metadata sort criteria used inside library groups. */
+  libraryGroupSortOrder?: LibrarySortCriterion[];
+  /** Subset of metadata sort criteria shown in the Inside groups SortPriorityList (`title` is always included). */
+  libraryGroupVisibleSortCriteria?: LibraryMetadataSortByType[];
+  /** Whether the View menu's Inside groups section opens expanded. */
+  libraryGroupSortExpanded?: boolean;
+  /** Show the average reading progress percentage on library group cards. */
+  libraryShowGroupProgress?: boolean;
   libraryGroupBy: LibraryGroupByType;
   /** Whether the View menu's Group by... and Sort by... sections open expanded (#7893). */
   libraryGroupByExpanded: boolean;

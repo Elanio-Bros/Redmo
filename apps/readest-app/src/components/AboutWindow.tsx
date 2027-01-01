@@ -17,7 +17,6 @@ import { getAppVersion } from '@/utils/version';
 import { writeTextToClipboard } from '@/utils/clipboard';
 import { eventDispatcher } from '@/utils/event';
 import SupportLinks from './SupportLinks';
-import LegalLinks from './LegalLinks';
 import StoreRatingLink from './StoreRatingLink';
 import Dialog from './Dialog';
 import Link from './Link';
@@ -155,6 +154,11 @@ export const AboutWindow = () => {
       setShowRepoConfig(false);
     }
   }, [isOpen, settings.githubUpdateRepo]);
+
+  const configuredRepo = getForkGitHubReleaseRepo(settings.githubUpdateRepo);
+  const configuredRepoUrl = configuredRepo
+    ? `https://github.com/${configuredRepo}`
+    : FORK_BRANDING.homepageUrl;
 
   const handleSaveGithubRepo = async () => {
     const normalized = normalizeGitHubRepoSlug(githubRepoInput);
@@ -388,7 +392,7 @@ export const AboutWindow = () => {
               </p>
               <p className='text-neutral-content text-xs'>
                 Source code:{' '}
-                <Link href={FORK_BRANDING.homepageUrl} className='text-blue-500 underline'>
+                <Link href={configuredRepoUrl} className='text-blue-500 underline'>
                   {FORK_BRANDING.appName} on GitHub
                 </Link>{' '}
                 ·{' '}
@@ -396,8 +400,6 @@ export const AboutWindow = () => {
                   Upstream Readest
                 </Link>
               </p>
-
-              <LegalLinks />
             </div>
             <SupportLinks />
           </div>

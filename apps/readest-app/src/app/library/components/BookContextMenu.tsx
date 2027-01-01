@@ -8,8 +8,12 @@ import {
   MdCollectionsBookmark,
   MdDelete,
   MdInfoOutline,
+  MdLabelOutline,
+  MdOpenInNew,
+  MdWifiTethering,
 } from 'react-icons/md';
 
+import { LuFolderMinus, LuFolderPlus } from 'react-icons/lu';
 import type { Book } from '@/types/book';
 import type { BookshelfDefinition } from '@/types/bookshelf';
 import { useThemeStore } from '@/store/themeStore';
@@ -27,8 +31,14 @@ export interface BookContextMenuProps {
   isSelected?: boolean;
   /** Current shelf when removing from this shelf is supported (`default` or a manual shelf). */
   currentShelf?: BookshelfDefinition;
+  onOpen?: (book: Book) => void;
   onAssignShelves: (book: Book) => void;
   onRemoveFromShelf?: (book: Book) => void;
+  onGroup?: (book: Book) => void;
+  onUngroup?: (book: Book) => void;
+  onTag?: (book: Book) => void;
+  onStatus?: (book: Book) => void;
+  onSendNearby?: (book: Book) => void;
   onShowDetails: (book: Book) => void;
   onSelect: (book: Book) => void;
   onDelete: (book: Book) => void;
@@ -40,8 +50,14 @@ const BookContextMenu: React.FC<BookContextMenuProps> = ({
   position,
   isSelected = false,
   currentShelf,
+  onOpen,
   onAssignShelves,
   onRemoveFromShelf,
+  onGroup,
+  onUngroup,
+  onTag,
+  onStatus,
+  onSendNearby,
   onShowDetails,
   onSelect,
   onDelete,
@@ -142,6 +158,17 @@ const BookContextMenu: React.FC<BookContextMenuProps> = ({
         >
           {book.title}
         </div>
+        {onOpen && (
+          <button
+            type='button'
+            role='menuitem'
+            onClick={() => runAndClose(() => onOpen(book))}
+            className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
+          >
+            <MdOpenInNew aria-hidden='true' className='h-4 w-4 shrink-0' />
+            <span className='truncate'>{_('Open')}</span>
+          </button>
+        )}
         <button
           type='button'
           role='menuitem'
@@ -161,6 +188,66 @@ const BookContextMenu: React.FC<BookContextMenuProps> = ({
           >
             <MdBookmarkRemove aria-hidden='true' className='h-4 w-4 shrink-0' />
             <span className='truncate'>{_('Remove from this shelf')}</span>
+          </button>
+        )}
+
+        {book.groupId || book.groupName
+          ? onUngroup && (
+              <button
+                type='button'
+                role='menuitem'
+                onClick={() => runAndClose(() => onUngroup(book))}
+                className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
+              >
+                <LuFolderMinus aria-hidden='true' className='h-4 w-4 shrink-0' />
+                <span className='truncate'>{_('Remove from group')}</span>
+              </button>
+            )
+          : onGroup && (
+              <button
+                type='button'
+                role='menuitem'
+                onClick={() => runAndClose(() => onGroup(book))}
+                className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
+              >
+                <LuFolderPlus aria-hidden='true' className='h-4 w-4 shrink-0' />
+                <span className='truncate'>{_('Add to group...')}</span>
+              </button>
+            )}
+
+        {onTag && (
+          <button
+            type='button'
+            role='menuitem'
+            onClick={() => runAndClose(() => onTag(book))}
+            className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
+          >
+            <MdLabelOutline aria-hidden='true' className='h-4 w-4 shrink-0' />
+            <span className='truncate'>{_('Tag')}</span>
+          </button>
+        )}
+
+        {onStatus && (
+          <button
+            type='button'
+            role='menuitem'
+            onClick={() => runAndClose(() => onStatus(book))}
+            className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
+          >
+            <MdCheckCircleOutline aria-hidden='true' className='h-4 w-4 shrink-0' />
+            <span className='truncate'>{_('Status')}</span>
+          </button>
+        )}
+
+        {onSendNearby && (
+          <button
+            type='button'
+            role='menuitem'
+            onClick={() => runAndClose(() => onSendNearby(book))}
+            className='hover:bg-base-200 focus-visible:bg-base-200 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm font-medium focus:outline-hidden'
+          >
+            <MdWifiTethering aria-hidden='true' className='h-4 w-4 shrink-0' />
+            <span className='truncate'>{_('Send to Nearby Device')}</span>
           </button>
         )}
 

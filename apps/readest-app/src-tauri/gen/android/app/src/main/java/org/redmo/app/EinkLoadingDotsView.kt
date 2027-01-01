@@ -1,4 +1,4 @@
-package io.github.elaniobros.redmo
+package org.redmo.app
 
 import android.content.Context
 import android.graphics.Canvas

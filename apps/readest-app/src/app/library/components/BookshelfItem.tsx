@@ -160,7 +160,13 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   const itemRef = useRef<HTMLDivElement>(null);
   const pressWasDragged = useRef(false);
   const extendSelection = useRef(false);
+  const dragActiveRef = useRef(dragActive);
+  dragActiveRef.current = dragActive;
   useEffect(() => {
+    if (dragActive) {
+      setBookContextMenuPosition(null);
+      setInAppMenuPosition(null);
+    }
     if (
       dragActive &&
       itemRef.current
@@ -320,6 +326,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
       },
       delete: {
         text: _('Delete'),
+        destructive: true,
         action: async () => {
           eventDispatcher.dispatch('delete-books', { ids: [book.hash] });
         },
@@ -353,7 +360,15 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
         },
       },
       {
-        text: _('Delete'),
+        text: _('Ungroup'),
+        action: async () => {
+          const ids = group.books.filter((book) => !book.deletedAt).map((book) => book.hash);
+          eventDispatcher.dispatch('ungroup-books', { ids });
+        },
+      },
+      {
+        text: _('Delete Books'),
+        destructive: true,
         action: async () => {
           // Dispatch the constituent book hashes — `group.books` is the
           // rendered rollup and already includes books from nested sub-
@@ -379,6 +394,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
     x: number;
     y: number;
   } | null>(null);
+  const isGroupItem = !('format' in item);
   const useDirectBookContextMenu = 'format' in item && !!handleAssignShelves;
 
   // Building the menu crosses the Tauri IPC boundary and takes long enough
@@ -451,6 +467,10 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
         setBookContextMenuPosition(position);
         return;
       }
+      if (isGroupItem) {
+        setInAppMenuPosition(position);
+        return;
+      }
       if (!appService?.hasContextMenu) return;
       if (appService.isLinuxApp) {
         setInAppMenuPosition(position);
@@ -464,7 +484,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
       // pass through unchanged.
       await trackPopup(menu.popup(new LogicalPosition(position.x, position.y)));
     }, 100),
-    [item, itemSelected, isSelectMode, settings.localBooksDir, useDirectBookContextMenu],
+    [item, itemSelected, isSelectMode, settings.localBooksDir, useDirectBookContextMenu, isGroupItem],
   );
 
   // In a browser, Ctrl/Cmd+click and a middle click open a book in a new tab, as
@@ -474,9 +494,13 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   const { pressing, handlers } = useLongPress({
     touchLongPressMoveThreshold: dragEnabled ? undefined : LIBRARY_TOUCH_LONG_PRESS_MOVE_THRESHOLD,
     onLongPress: (pos) => {
-      if (dragEnabled) return;
+      if (dragActiveRef.current || pressWasDragged.current) return;
       if (useDirectBookContextMenu && !isSelectMode) {
         setBookContextMenuPosition(pos);
+        return;
+      }
+      if (isGroupItem && !isSelectMode) {
+        setInAppMenuPosition(pos);
         return;
       }
       handleSelectItem();
@@ -487,7 +511,8 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
     },
     suppressTouchContextMenu: appService?.appPlatform === 'web',
     onContextMenu: (e) => {
-      if (useDirectBookContextMenu) {
+      if (dragActive || pressWasDragged.current) return;
+      if (useDirectBookContextMenu || isGroupItem) {
         handleContextMenu({ x: e.clientX, y: e.clientY });
       } else if (appService?.hasContextMenu) {
         handleContextMenu({ x: e.clientX, y: e.clientY });
@@ -649,10 +674,30 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
           position={bookContextMenuPosition}
           isSelected={itemSelected}
           currentShelf={currentShelf}
+          onOpen={(book) => handleBookClick(book)}
           onAssignShelves={(book) => handleAssignShelves([book.hash])}
           onRemoveFromShelf={
             currentShelf && handleRemoveFromShelf
               ? (book) => handleRemoveFromShelf([book.hash])
+              : undefined
+          }
+          onGroup={(book) => {
+            if (!isSelectMode) handleSetSelectMode(true);
+            if (!itemSelected) toggleSelection(book.hash);
+            handleGroupBooks();
+          }}
+          onUngroup={(book) => {
+            eventDispatcher.dispatch('ungroup-books', { ids: [book.hash] });
+          }}
+          onTag={(book) => {
+            eventDispatcher.dispatch('tag-books', { ids: [book.hash] });
+          }}
+          onStatus={(book) => {
+            eventDispatcher.dispatch('status-books', { ids: [book.hash] });
+          }}
+          onSendNearby={
+            isTauriAppPlatform() && isLocalSendEnabled()
+              ? (book) => eventDispatcher.dispatch('localsend-send-books', { books: [book] })
               : undefined
           }
           onShowDetails={(book) => showBookDetailsModal(book)}

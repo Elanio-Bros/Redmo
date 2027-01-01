@@ -33,6 +33,7 @@ import {
   isSystemDictionarySupported,
 } from '@/services/dictionaries/systemDictionary';
 import { buildSelectionContext } from '@/services/dictionaries/contextDictionary';
+import { markAnnotationTap } from '../../utils/iframeEventHandlers';
 import { isAIAvailable } from '@/services/dictionaries/providers/contextProvider';
 import type { DictionarySelectionContext } from '@/services/dictionaries/types';
 import { resolveTargetLang } from '@/services/translators/utils';
@@ -1138,6 +1139,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   };
 
   const onShowAnnotation = (event: Event) => {
+    markAnnotationTap(bookKey);
     const detail = (event as CustomEvent).detail;
     const { value, index, range } = detail;
     const { booknotes = [] } = getConfig(bookKey)!;

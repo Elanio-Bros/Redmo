@@ -172,11 +172,25 @@ export async function mergeEpubs(
     try {
       const entries = (await reader.getEntries()).filter((e) => !e.directory);
       const byPath = new Map(entries.map((e) => [e.filename, e]));
-      if (
-        byPath.has('META-INF/encryption.xml') ||
-        byPath.has('META-INF/signatures.xml') ||
-        entries.some((e) => e.encrypted)
-      ) {
+      const FONT_OBFUSCATION_ALGS = new Set([
+        'http://www.idpf.org/2008/embedding',
+        'http://ns.adobe.com/pdf/enc#RC',
+      ]);
+      let hasRealDrm = entries.some((e) => e.encrypted);
+      const encryptionEntry = byPath.get('META-INF/encryption.xml');
+      if (!hasRealDrm && encryptionEntry) {
+        try {
+          const encXml = await encryptionEntry.getData(new TextWriter());
+          const encDoc = new DOMParser().parseFromString(encXml, 'application/xml');
+          const methods = Array.from(encDoc.getElementsByTagNameNS('*', 'EncryptionMethod'));
+          hasRealDrm =
+            methods.length === 0 ||
+            methods.some((m) => !FONT_OBFUSCATION_ALGS.has(m.getAttribute('Algorithm') ?? ''));
+        } catch {
+          hasRealDrm = true;
+        }
+      }
+      if (hasRealDrm) {
         throw new ImportError(_('Protected EPUBs cannot be merged'));
       }
       epub = new EPUB({

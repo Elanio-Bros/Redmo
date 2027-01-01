@@ -1,4 +1,4 @@
-package io.github.elaniobros.redmo
+package org.redmo.app
 
 // Pure e-ink device identity matching.
 //

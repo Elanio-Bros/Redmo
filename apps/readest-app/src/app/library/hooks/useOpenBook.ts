@@ -64,27 +64,33 @@ export const useOpenBook = ({ setLoading, handleBookDownload }: UseOpenBookOptio
       // missing LOCAL file is not evidence that the user wants the REMOTE copy
       // destroyed, and there the book is very likely still on the mirror;
       // `makeBookAvailable` below fetches it back instead.
-      if (
-        book.filePath &&
-        !isAbsEbook(book) &&
-        !book.uploadedAt &&
-        !book.deletedAt &&
-        !hasFileSyncMirror()
-      ) {
-        const available = await appService?.isBookAvailable(book);
-        if (!available) {
-          eventDispatcher.dispatch('toast', {
-            message: _(
-              'Book file no longer exists. Confirm deletion to remove it from the library.',
-            ),
-            type: 'info',
-          });
-          eventDispatcher.dispatch('delete-books', { ids: [book.hash] });
-          return false;
+      // Fast path: when a book is already downloaded locally (not in-place),
+      // skip redundant availability IPC probes so opening the reader stays
+      // instant even while background sync or folder import is running.
+      const isLocallyDownloaded = Boolean(book.downloadedAt) && !book.filePath;
+      if (!isLocallyDownloaded) {
+        if (
+          book.filePath &&
+          !isAbsEbook(book) &&
+          !book.uploadedAt &&
+          !book.deletedAt &&
+          !hasFileSyncMirror()
+        ) {
+          const available = await appService?.isBookAvailable(book);
+          if (!available) {
+            eventDispatcher.dispatch('toast', {
+              message: _(
+                'Book file no longer exists. Confirm deletion to remove it from the library.',
+              ),
+              type: 'info',
+            });
+            eventDispatcher.dispatch('delete-books', { ids: [book.hash] });
+            return false;
+          }
         }
+        const available = await makeBookAvailable(book);
+        if (!available) return false;
       }
-      const available = await makeBookAvailable(book);
-      if (!available) return false;
       if (options?.newTab && openReaderTab([book.hash])) return false;
       const params = new URLSearchParams();
       if (cfi) params.set('cfi', cfi);

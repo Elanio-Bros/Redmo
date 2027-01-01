@@ -57,16 +57,17 @@ export const renameBookshelfGroupOrder = (
 export const orderBookshelfItems = <T extends Book | BooksGroup>(
   items: T[],
   order: string[] = [],
-  orderedAt?: number,
+  _orderedAt?: number,
 ) => {
   const ranks = new Map(order.map((id, index) => [id, index]));
+  // Keep user-dragged items pinned at their exact chosen positions; any newly
+  // added item not yet in `order` keeps its relative position from the active
+  // metadata sort (stable sort).
   return [...items].sort((a, b) => {
-    const recentA = orderedAt !== undefined && a.updatedAt > orderedAt;
-    const recentB = orderedAt !== undefined && b.updatedAt > orderedAt;
-    if (recentA || recentB) return Number(recentB) - Number(recentA) || b.updatedAt - a.updatedAt;
-    return (
-      (ranks.get(bookshelfItemId(a)) ?? Infinity) - (ranks.get(bookshelfItemId(b)) ?? Infinity)
-    );
+    const rankA = ranks.get(bookshelfItemId(a)) ?? Infinity;
+    const rankB = ranks.get(bookshelfItemId(b)) ?? Infinity;
+    if (rankA === rankB) return 0;
+    return rankA - rankB;
   });
 };
 

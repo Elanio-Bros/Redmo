@@ -34,7 +34,11 @@ export const useBookshelfSelectionBox = (
     (event: React.PointerEvent<HTMLElement>) => {
       if (!enabled || !scroller || event.pointerType !== 'mouse' || event.button !== 0) return;
       const target = event.target as Element;
-      if (target.closest('button, a, input, select, textarea, [contenteditable], .os-scrollbar'))
+      if (
+        target.closest(
+          'button, a, input, select, textarea, [contenteditable], .os-scrollbar, [data-bookshelf-drag-id]',
+        )
+      )
         return;
       stopRef.current?.();
       const container = event.currentTarget;

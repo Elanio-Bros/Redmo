@@ -46,6 +46,115 @@ export const usePullToRefresh = (
     const nativeBounce = getOSPlatform() === 'ios';
 
     el.addEventListener('touchstart', handleTouchStart, { passive: true });
+    el.addEventListener('mousedown', handleMouseDown);
+
+    function handleMouseDown(startEvent: MouseEvent) {
+      if (startEvent.button !== 0 || isLoading) return;
+      if (el.scrollTop > 0) return;
+      if (el.closest('[data-dragging="true"]')) return;
+      const target = startEvent.target as HTMLElement | null;
+      if (
+        target?.closest(
+          'button, a, input, select, textarea, [contenteditable], .os-scrollbar, [data-bookshelf-drag-id]',
+        )
+      ) {
+        return;
+      }
+
+      const initialX = startEvent.clientX;
+      const initialY = startEvent.clientY;
+      let pulling = false;
+
+      const cleanup = () => {
+        window.removeEventListener('mousemove', handleMouseMove);
+        window.removeEventListener('mouseup', handleMouseUp);
+      };
+
+      const showSpinner = (parentEl: HTMLDivElement, transform: number, opacity: number) => {
+        let loadingSpinner = parentEl.querySelector('.pull-refresh-loading') as HTMLElement | null;
+        const headerbar = document.querySelector('.titlebar');
+        const headerBottom = headerbar?.getBoundingClientRect().bottom || 0;
+        const parallaxOffset = transform * PARALLAX_EFFECT;
+        if (!loadingSpinner) {
+          loadingSpinner = document.createElement('div');
+          loadingSpinner.style.transition = 'opacity 0.15s ease-out';
+          loadingSpinner.className = 'pull-refresh-loading';
+          loadingSpinner.innerHTML = `<span class="loading loading-infinity loading-lg"></span>`;
+          parentEl.appendChild(loadingSpinner);
+        }
+        loadingSpinner.style.top = `${headerBottom + parallaxOffset}px`;
+        loadingSpinner.style.opacity = opacity.toString();
+      };
+
+      const hideSpinner = (parentEl: HTMLDivElement) => {
+        parentEl.querySelector('.pull-refresh-loading')?.remove();
+      };
+
+      const handleMouseMove = (moveEvent: MouseEvent) => {
+        if (isLoading) return;
+        const dx = moveEvent.clientX - initialX;
+        const dy = moveEvent.clientY - initialY;
+        if (!pulling && dy < 10) return;
+        if (Math.abs(dx) * 2 > Math.abs(dy)) return;
+        if (el.scrollTop > 0) return;
+        pulling = true;
+        const transformValue = appr(dy);
+        const parentEl = el.parentNode as HTMLDivElement;
+        const opacity = Math.min(1, 0.3 + (dy / TRIGGER_THRESHOLD_STAGE2) * 0.7);
+        showSpinner(parentEl, transformValue, opacity);
+        for (const wrapper of getWrappers(el)) {
+          wrapper.style.transition = '';
+          wrapper.style.transform = `translate3d(0, ${transformValue}px, 0)`;
+        }
+      };
+
+      const handleMouseUp = async (endEvent: MouseEvent) => {
+        cleanup();
+        if (!pulling) return;
+        const dy = endEvent.clientY - initialY;
+        const parentEl = el.parentNode as HTMLDivElement;
+        const wrappers = getWrappers(el);
+        const isStage2 = onTriggerStage2 && dy > TRIGGER_THRESHOLD_STAGE2;
+        const isStage1 = dy > TRIGGER_THRESHOLD_STAGE1;
+
+        if (isStage2 || isStage1) {
+          isLoading = true;
+          const targetPosition = Math.min(appr(dy), MAX_LOADING_POSITION);
+          for (const wrapper of wrappers) {
+            wrapper.style.transition = 'transform 0.2s ease-out';
+            wrapper.style.transform = `translateY(${targetPosition}px)`;
+          }
+          showSpinner(parentEl, targetPosition, 1);
+          try {
+            const triggerFn = isStage2 ? onTriggerStage2 : onTriggerStage1;
+            await Promise.resolve(triggerFn());
+          } catch (error) {
+            console.error('Pull to refresh error:', error);
+          } finally {
+            isLoading = false;
+            hideSpinner(parentEl);
+            for (const wrapper of wrappers) {
+              wrapper.style.transition = 'transform 0.3s ease-out';
+              wrapper.style.transform = 'translateY(0)';
+            }
+            setTimeout(() => {
+              for (const wrapper of wrappers) {
+                wrapper.style.transition = '';
+              }
+            }, 300);
+          }
+        } else {
+          hideSpinner(parentEl);
+          for (const wrapper of wrappers) {
+            wrapper.style.transition = SNAP_BACK_TRANSITION;
+            wrapper.style.transform = 'translateY(0)';
+          }
+        }
+      };
+
+      window.addEventListener('mousemove', handleMouseMove);
+      window.addEventListener('mouseup', handleMouseUp);
+    }
 
     function handleTouchStart(startEvent: TouchEvent) {
       if (el.closest('[data-dragging="true"]')) return;
@@ -302,6 +411,7 @@ export const usePullToRefresh = (
 
     return () => {
       el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('mousedown', handleMouseDown);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scroller]);

@@ -39,6 +39,7 @@ import QuickActionMenu from './annotator/QuickActionMenu';
 import AppearanceToggler from './AppearanceToggler';
 import SidebarToggler from './SidebarToggler';
 import BookmarkToggler from './BookmarkToggler';
+import ComicPageNoteButton from './ComicPageNoteButton';
 import NotebookToggler from './NotebookToggler';
 import TranslationToggler from './TranslationToggler';
 import DuoBookModeToggler from './DuoBookModeToggler';
@@ -335,6 +336,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
               </button>
             )}
             <BookmarkToggler bookKey={bookKey} />
+            <ComicPageNoteButton bookKey={bookKey} />
             {showTools && <DuoBookModeToggler bookKey={bookKey} />}
             {/* Last in the scroller, so it sits beside the Quick Action
                 button: the two instant tools stay together (#8044). */}

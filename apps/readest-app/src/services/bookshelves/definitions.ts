@@ -16,19 +16,19 @@ export const AUDIOBOOKS_BOOKSHELF_ID = 'audiobooks';
 export const PODCASTS_BOOKSHELF_ID = 'podcasts';
 export const FINISHED_BOOKSHELF_ID = 'finished';
 export const BUILTIN_BOOKSHELF_IDS = [
-  'recent',
+  'default',
   'audiobooks',
   'podcasts',
-  'default',
+  'recent',
   'finished',
 ] as const;
 // Positions are persisted independently of definitions. Insert new presets into gaps;
 // never renumber existing positions when adding a predefined shelf.
 export const BUILTIN_BOOKSHELF_POSITIONS: Readonly<Record<string, number>> = {
-  recent: 0,
+  default: 0,
   audiobooks: 256,
   podcasts: 512,
-  default: 1024,
+  recent: 1024,
   finished: 2048,
 };
 export const bookshelfIdSchema = z.union([z.enum(BUILTIN_BOOKSHELF_IDS), z.uuid()]);
@@ -309,7 +309,8 @@ export const insertBookshelf = (shelves: BookshelfDefinition[], shelf: Bookshelf
   const index = shelves.findIndex((s) => s.id === RECENT_BOOKSHELF_ID) + 1;
   return [...shelves.slice(0, index), shelf, ...shelves.slice(index)];
 };
-export const defaultBookshelves = (settings: Partial<SystemSettings>): BookshelfDefinition[] => [
+export const defaultBookshelves = (settings: Partial<SystemSettings>): BookshelfDefinition[] => {
+  const shelves: BookshelfDefinition[] = [
   {
     ...createBookshelf('', RECENT_BOOKSHELF_ID),
     skeuomorphicCovers: settings.librarySkeuomorphicCovers ?? false,
@@ -397,7 +398,14 @@ export const defaultBookshelves = (settings: Partial<SystemSettings>): Bookshelf
     },
     sort: { by: 'updated', ascending: false, thenBy: 'none', thenAscending: true },
   },
-];
+  ];
+  const rank = (s: BookshelfDefinition) => {
+    if (s.enabled && s.id === DEFAULT_BOOKSHELF_ID) return 0;
+    if (s.enabled) return 1;
+    return 2;
+  };
+  return shelves.sort((a, b) => rank(a) - rank(b));
+};
 export const effectiveBookshelves = (shelves: BookshelfDefinition[]) =>
   shelves.some((s) => s.enabled)
     ? shelves

@@ -80,7 +80,14 @@ const DropContext = createContext<{
   intent: Intent | null;
   move: (shelf: BookshelfDefinition, item: Book | BooksGroup, step: number) => void;
   moveParent?: (shelf: BookshelfDefinition, item: Book | BooksGroup) => void;
+  multiDragIds?: string[];
 }>({ intent: null, move: () => {} });
+
+const isItemInSelection = (candidate: Book | BooksGroup, selectedSet: Set<string>) =>
+  'hash' in candidate
+    ? selectedSet.has(candidate.hash)
+    : selectedSet.has(candidate.id) ||
+      (candidate.books.length > 0 && candidate.books.every((b) => selectedSet.has(b.hash)));
 
 export const BookshelfDragDrop = ({
   sections,
@@ -89,6 +96,7 @@ export const BookshelfDragDrop = ({
   onDrop,
   children,
   parentGroupName = '',
+  selectedIds = [],
 }: {
   sections: ShelfSection[];
   groupBy: LibraryGroupByType;
@@ -96,6 +104,7 @@ export const BookshelfDragDrop = ({
   onDrop: (drop: BookshelfDrop) => void | Promise<void>;
   children: ReactNode;
   parentGroupName?: string;
+  selectedIds?: string[];
 }) => {
   const _ = useTranslation();
   const { appService } = useEnv();
@@ -194,7 +203,7 @@ export const BookshelfDragDrop = ({
   // Books drag only on a shelf in custom order (see Bookshelf). The sensor class
   // is swapped rather than dropped: dnd-kit re-runs sensor setup when a class
   // changes, not when the number of sensors does.
-  const draggable = !disabled && sections.some(({ definition }) => definition.sort.by === 'custom');
+  const draggable = !disabled && sections.length > 0;
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(draggable ? TouchSensor : PassiveTouchSensor, {
@@ -231,12 +240,24 @@ export const BookshelfDragDrop = ({
   const collisionDetection: CollisionDetection = (args) => {
     pointer.current = args.pointerCoordinates;
     const source = items.get(String(args.active.id));
-    const eligible = args.droppableContainers.filter(
-      (container) =>
-        container.id !== args.active.id &&
-        (items.get(String(container.id))?.shelf.id === source?.shelf.id ||
-          (!!source && !!parentGroupName && container.id === parentDropId(source.shelf))),
-    );
+    const eligible = args.droppableContainers.filter((container) => {
+      if (container.id === args.active.id) return false;
+      const candidate = items.get(String(container.id));
+      if (
+        source &&
+        candidate &&
+        candidate.shelf.id === source.shelf.id &&
+        selectedSet.size > 1 &&
+        isItemInSelection(source.item, selectedSet) &&
+        isItemInSelection(candidate.item, selectedSet)
+      ) {
+        return false;
+      }
+      return (
+        candidate?.shelf.id === source?.shelf.id ||
+        (!!source && !!parentGroupName && container.id === parentDropId(source.shelf))
+      );
+    });
     const options = { ...args, droppableContainers: eligible };
     const hits = args.pointerCoordinates ? pointerWithin(options) : closestCenter(options);
     const parent = source && hits.find((hit) => hit.id === parentDropId(source.shelf));
@@ -276,7 +297,9 @@ export const BookshelfDragDrop = ({
       point.y < rect.bottom - rect.height * 0.2;
     const id = String(event.over!.id);
     const canGroup =
-      center && 'hash' in source.item && resolveBookshelfGroupBy(target.shelf, groupBy) === 'group';
+      center &&
+      resolveBookshelfGroupBy(target.shelf, groupBy) === 'group' &&
+      ('hash' in source.item || 'books' in target.item);
     if (!canGroup) {
       clearPending();
       showIntent({ id, mode: after ? 'after' : 'before' });
@@ -340,8 +363,20 @@ export const BookshelfDragDrop = ({
     const rtl = root.current && getComputedStyle(root.current).direction === 'rtl';
     return { x: list ? 0 : offset * (rtl ? -1 : 1), y: list ? offset : 0, scaleX: 1, scaleY: 1 };
   };
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const parentName = parentGroupName.slice(0, Math.max(0, parentGroupName.lastIndexOf('/')));
   const shrinking = intent?.mode === 'group' || intent?.mode === 'parent';
+  const activeSection = active
+    ? sections.find((s) => s.definition.id === active.shelf.id)
+    : undefined;
+  const multiDragIds =
+    active && selectedSet.size > 1 && isItemInSelection(active.item, selectedSet)
+      ? (activeSection?.items
+          .filter((it) => isItemInSelection(it, selectedSet))
+          .map((it) => ('hash' in it ? it.hash : it.id)) ?? [])
+      : [];
+  const multiDragCount = multiDragIds.length;
+  const isMultiDragging = multiDragCount > 1;
   return (
     <DndContext
       sensors={sensors}
@@ -408,7 +443,9 @@ export const BookshelfDragDrop = ({
         }
       }}
     >
-      <DropContext.Provider value={{ intent, move, moveParent }}>
+      <DropContext.Provider
+        value={{ intent, move, moveParent, multiDragIds: isMultiDragging ? multiDragIds : undefined }}
+      >
         <SortableContext items={itemIds} disabled={disabled} strategy={strategy}>
           <div ref={root} className='contents' data-dragging={active ? 'true' : undefined}>
             {active &&
@@ -441,9 +478,15 @@ export const BookshelfDragDrop = ({
             data-shrink={shrinking || undefined}
             style={active.cover ?? { top: 8, left: '7%', width: '86%', aspectRatio: '28 / 41' }}
           >
+            {isMultiDragging && (
+              <div
+                aria-hidden='true'
+                className='bg-base-300/80 border-base-content/15 absolute inset-0 translate-x-1.5 translate-y-1.5 rotate-2 rounded-sm border shadow-md'
+              />
+            )}
             <div
               className={clsx(
-                'bookshelf-drag-cover bg-base-100 h-full w-full overflow-hidden rounded-sm',
+                'bookshelf-drag-cover bg-base-100 relative h-full w-full overflow-hidden rounded-sm',
                 'books' in active.item && 'bg-base-200 grid grid-cols-2 grid-rows-2 gap-1 p-1',
               )}
             >
@@ -458,6 +501,11 @@ export const BookshelfDragDrop = ({
                 ),
               )}
             </div>
+            {isMultiDragging && (
+              <span className='bg-primary text-primary-content ring-base-100 absolute -end-2 -top-2 flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-xs font-bold shadow-md ring-2'>
+                {multiDragCount}
+              </span>
+            )}
           </div>
         )}
       </DragOverlay>
@@ -497,7 +545,9 @@ export const BookshelfDragItem = ({
 }) => {
   const id = bookshelfCellId(shelf, item);
   const { setNodeRef, listeners, isDragging, transform } = useSortable({ id, disabled });
-  const { intent, move, moveParent } = useContext(DropContext);
+  const { intent, move, moveParent, multiDragIds } = useContext(DropContext);
+  const rawId = 'hash' in item ? item.hash : item.id;
+  const isStackedSibling = !isDragging && !!multiDragIds?.includes(rawId);
   const target = intent?.id === id ? intent.mode : null;
   const cell = useRef<HTMLDivElement | null>(null);
   const [slot, setSlot] = useState<CoverBox | null>(null);
@@ -537,6 +587,7 @@ export const BookshelfDragItem = ({
       className={clsx(
         'bookshelf-drag-item relative h-full min-w-0',
         !disabled && '[@media(pointer:fine)]:cursor-grab',
+        isStackedSibling && 'opacity-35 transition-opacity duration-150',
       )}
       onDragStart={(event) => event.preventDefault()}
       onContextMenuCapture={(event) => {

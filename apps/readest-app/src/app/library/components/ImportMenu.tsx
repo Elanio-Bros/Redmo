@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { MdContentPaste, MdLanguage, MdMenuBook, MdRssFeed } from 'react-icons/md';
+import { MdContentPaste, MdFolderOpen, MdLanguage, MdMenuBook, MdRssFeed } from 'react-icons/md';
 import { LuLibrary } from 'react-icons/lu';
 import { IoFileTray } from 'react-icons/io5';
 import { useEnv } from '@/context/EnvContext';
@@ -39,18 +39,17 @@ const ImportMenu: React.FC<ImportMenuProps> = ({
     setIsDropdownOpen?.(false);
   };
 
-  const handleImportFromImageFolder = () => {
-    eventDispatcher.dispatch('pick-comic-folder');
+  const handleImportFromFolder = () => {
+    if (onImportBooksFromDirectory) {
+      onImportBooksFromDirectory();
+    } else {
+      eventDispatcher.dispatch('pick-comic-folder');
+    }
     setIsDropdownOpen?.(false);
   };
 
   const handleImportPastedText = () => {
     onImportPastedText?.();
-    setIsDropdownOpen?.(false);
-  };
-
-  const handleImportFromDirectory = () => {
-    onImportBooksFromDirectory?.();
     setIsDropdownOpen?.(false);
   };
 
@@ -74,6 +73,10 @@ const ImportMenu: React.FC<ImportMenuProps> = ({
     setIsDropdownOpen?.(false);
   };
 
+  const canPickFolder =
+    Boolean(onImportBooksFromDirectory) ||
+    (typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype);
+
   return (
     <Menu
       className={clsx(
@@ -82,25 +85,19 @@ const ImportMenu: React.FC<ImportMenuProps> = ({
       )}
       onCancel={() => setIsDropdownOpen?.(false)}
     >
+      <div className='text-base-content/55 px-3 pb-1 pt-0.5 text-[11px] font-semibold uppercase tracking-wide'>
+        {_('Local')}
+      </div>
       <MenuItem
         label={_('From Local File')}
         Icon={<IoFileTray className='h-5 w-5' />}
         onClick={handleImportFromFiles}
       />
-      {/* Android's in-app file picker isn't set up for folders, and older phone browsers
-          name `webkitdirectory` but pick single files. */}
-      {!appService?.isMobile && 'webkitdirectory' in HTMLInputElement.prototype && (
-        <MenuItem
-          label={_('From Image Folder')}
-          Icon={<MdMenuBook className='h-5 w-5' />}
-          onClick={handleImportFromImageFolder}
-        />
-      )}
-      {onImportBooksFromDirectory && (
+      {canPickFolder && (
         <MenuItem
           label={_('From Directory')}
-          Icon={<IoFileTray className='h-5 w-5' />}
-          onClick={handleImportFromDirectory}
+          Icon={<MdFolderOpen className='h-5 w-5' />}
+          onClick={handleImportFromFolder}
         />
       )}
       {onImportPastedText && (
@@ -110,7 +107,10 @@ const ImportMenu: React.FC<ImportMenuProps> = ({
           onClick={handleImportPastedText}
         />
       )}
-      <hr aria-hidden='true' className='border-base-200 my-1' />
+      <hr aria-hidden='true' className='border-base-200 my-1.5' />
+      <div className='text-base-content/55 px-3 pb-1 pt-0.5 text-[11px] font-semibold uppercase tracking-wide'>
+        {_('Online')}
+      </div>
       {onImportFromWebBrowser && (
         <MenuItem
           label={_('From Web Browser')}

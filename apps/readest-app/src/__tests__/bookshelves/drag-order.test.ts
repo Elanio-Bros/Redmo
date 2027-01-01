@@ -63,10 +63,11 @@ describe('manual bookshelf order', () => {
         'en',
       ).map(bookshelfItemId);
     expect(present(books)).toEqual(['b:b', 'b:c', 'b:a']);
+    // Pinned manual positions stay fixed even after reading a book until Reorganize is clicked.
     const readA = books.map((book) => (book.hash === 'a' ? { ...book, updatedAt: 101 } : book));
-    expect(present(readA)).toEqual(['b:a', 'b:b', 'b:c']);
+    expect(present(readA)).toEqual(['b:b', 'b:c', 'b:a']);
     const readC = readA.map((book) => (book.hash === 'c' ? { ...book, updatedAt: 102 } : book));
-    expect(present(readC)).toEqual(['b:c', 'b:a', 'b:b']);
+    expect(present(readC)).toEqual(['b:b', 'b:c', 'b:a']);
     definition.manualOrder = { 'group:': ['b:c', 'b:b', 'b:a'] };
     definition.manualOrderUpdatedAt = { 'group:': 103 };
     expect(present(readC)).toEqual(['b:c', 'b:b', 'b:a']);
@@ -93,7 +94,7 @@ describe('manual bookshelf order', () => {
     const result = { definition, books: grouped, matching: 3, excluded: 0 };
     expect(
       presentBookshelf(result, { libraryGroupBy: 'group' }, 'en').map(bookshelfItemId),
-    ).toEqual([`g:${groupId}`, 'b:a']);
+    ).toEqual(['b:a', `g:${groupId}`]);
     expect(
       presentBookshelf(
         result,
@@ -103,7 +104,7 @@ describe('manual bookshelf order', () => {
         groupId,
         'Fiction',
       ).map(bookshelfItemId),
-    ).toEqual(['b:c', 'b:b']);
+    ).toEqual(['b:b', 'b:c']);
   });
 
   it('starts the next drag from the visible order after a book has been promoted', () => {

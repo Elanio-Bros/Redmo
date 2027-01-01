@@ -20,7 +20,7 @@ const Spinner: React.FC<{
       role='status'
     >
       <span
-        className={clsx('loading loading-lg loading-spinner text-primary/80', className)}
+        className={clsx('loading loading-lg loading-infinity text-primary/80', className)}
       ></span>
       <span className='sr-only'>{_('Loading...')}</span>
     </div>

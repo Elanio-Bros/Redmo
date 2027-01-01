@@ -72,6 +72,10 @@ const BooknoteView: React.FC<{
   const { setActiveBooknoteType, setBooknoteResults, isSearchBarVisible, setSearchBarVisible } =
     useSidebarStore();
   const config = useBookConfig(bookKey)!;
+  const bookData = useBookDataStore((s) => s.getBookData(bookKey));
+  const isComicBook = Boolean(
+    bookData?.book?.format && ['CBZ', 'CBR', 'CB7', 'CBT'].includes(bookData.book.format),
+  );
   const progress = useBookProgress(bookKey);
   const allNotes = config.booknotes ?? [];
 
@@ -497,6 +501,18 @@ const BooknoteView: React.FC<{
       tabIndex={type === 'annotation' ? -1 : undefined}
       aria-label={type === 'annotation' ? _('Annotations') : undefined}
     >
+      {type === 'annotation' && isComicBook && (
+        <div className='px-3 pb-2'>
+          <button
+            type='button'
+            className='btn btn-outline btn-sm w-full gap-1.5'
+            onClick={() => eventDispatcher.dispatch('open-comic-page-note', { bookKey })}
+          >
+            <PiNotePencil size={iconSize16} />
+            <span>{_('Add Page Note')}</span>
+          </button>
+        </div>
+      )}
       {type === 'annotation' && (
         <AnnotationsToolbar
           filterKind={filterKind}

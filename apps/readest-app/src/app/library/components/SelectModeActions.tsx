@@ -4,9 +4,7 @@ import {
   MdBookmarkRemove,
   MdCollectionsBookmark,
   MdDelete,
-  MdOpenInNew,
   MdOutlineCancel,
-  MdInfoOutline,
   MdCheckCircleOutline,
   MdOutlineCloudDownload,
   MdWifiTethering,
@@ -15,7 +13,7 @@ import {
   MdOutlineQueue,
 } from 'react-icons/md';
 import { IoShareSocialOutline } from 'react-icons/io5';
-import { LuFolderPlus } from 'react-icons/lu';
+import { LuFolderMinus, LuFolderPlus } from 'react-icons/lu';
 import { TbMusicDown } from 'react-icons/tb';
 import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -37,6 +35,7 @@ interface SelectModeActionsProps {
   onAssignShelves?: () => void;
   onRemoveFromShelf?: () => void;
   onGroup: () => void;
+  onUngroup?: () => void;
   onTag: () => void;
   onDetails: () => void;
   onStatus: () => void;
@@ -70,12 +69,11 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
   safeAreaBottom,
   sendEnabled = true,
   canDownload = false,
-  onOpen,
   onAssignShelves,
   onRemoveFromShelf,
   onGroup,
+  onUngroup,
   onTag,
-  onDetails,
   onStatus,
   onDownload,
   onOfflineAudio,
@@ -131,16 +129,6 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
           'max-[500px]:grid max-[500px]:grid-cols-4 max-[500px]:gap-x-6 max-[500px]:gap-y-3',
         )}
       >
-        <button
-          onClick={onOpen}
-          className={clsx(
-            'flex flex-col items-center justify-center gap-1',
-            (!hasSelection || !hasValidBooks) && 'btn-disabled opacity-50',
-          )}
-        >
-          <MdOpenInNew />
-          <div>{_('Open')}</div>
-        </button>
         {onAssignShelves && (
           <button
             onClick={onAssignShelves}
@@ -179,6 +167,19 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
           <LuFolderPlus />
           <div>{_('Group')}</div>
         </button>
+        {onUngroup && (
+          <button
+            onClick={onUngroup}
+            disabled={!hasSelection}
+            className={clsx(
+              'flex flex-col items-center justify-center gap-1',
+              !hasSelection && 'btn-disabled opacity-50',
+            )}
+          >
+            <LuFolderMinus />
+            <div>{_('Ungroup')}</div>
+          </button>
+        )}
         <button
           onClick={onTag}
           disabled={!hasSelection}
@@ -200,26 +201,15 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
           <MdCheckCircleOutline />
           <div>{_('Status')}</div>
         </button>
-        <button
-          onClick={onDetails}
-          className={clsx(
-            'flex flex-col items-center justify-center gap-1',
-            (!hasSingleSelection || !hasValidBooks) && 'btn-disabled opacity-50',
-          )}
-        >
-          <MdInfoOutline />
-          <div>{_('Details')}</div>
-        </button>
-        <button
-          onClick={onDownload}
-          className={clsx(
-            'flex flex-col items-center justify-center gap-1',
-            !canDownload && 'btn-disabled opacity-50',
-          )}
-        >
-          <MdOutlineCloudDownload />
-          <div>{_('Download')}</div>
-        </button>
+        {canDownload && (
+          <button
+            onClick={onDownload}
+            className='flex flex-col items-center justify-center gap-1'
+          >
+            <MdOutlineCloudDownload />
+            <div>{_('Download')}</div>
+          </button>
+        )}
         {onOfflineAudio && (
           <button
             onClick={onOfflineAudio}
@@ -265,15 +255,11 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
             <div>{_('Pack')}</div>
           </button>
         )}
-        {onMerge && (
+        {onMerge && canMerge && (
           <button
             onClick={onMerge}
-            disabled={!canMerge}
             title={_('Merge EPUBs in selection order')}
-            className={clsx(
-              'flex flex-col items-center justify-center gap-1',
-              !canMerge && 'btn-disabled opacity-50',
-            )}
+            className='flex flex-col items-center justify-center gap-1'
           >
             <MdOutlineQueue />
             <div>{_('Merge')}</div>

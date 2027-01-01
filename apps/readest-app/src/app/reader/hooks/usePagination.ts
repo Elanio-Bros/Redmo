@@ -21,6 +21,7 @@ import { isPageOverflowing, panelRenderers } from '../utils/pageOverflow';
 import { isTurnTaken } from '../utils/readerTurn';
 import { isDragPastPanEdge } from '../utils/turnGestureArena';
 import { resolveTapZoneAction, type TapZoneAction } from '@/utils/tapZones';
+import { wasRecentAnnotationTap } from '../utils/iframeEventHandlers';
 import { hasReaderControlsOverlay, subscribeReaderOverlays } from '../utils/readerOverlay';
 import { useTouchInterceptor } from './useTouchInterceptor';
 
@@ -492,6 +493,7 @@ export const usePagination = (
       if (msg.data && msg.data.bookKey === bookKey) {
         const viewSettings = getViewSettings(bookKey)!;
         if (msg.data.type === 'iframe-single-click') {
+          if (wasRecentAnnotationTap(bookKey)) return;
           const viewElement = containerRef.current;
           if (viewElement) {
             // Where the click landed in this window, as a click beside the page

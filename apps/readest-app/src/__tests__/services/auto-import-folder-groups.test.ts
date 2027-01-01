@@ -37,10 +37,9 @@ describe('auto-import: grouping of newly-found books', () => {
     const files = scanFolder(WATCHED, SCANNED, false);
 
     expect(files.every((file) => file.basePath === WATCHED)).toBe(true);
-    // The watched folder itself is the top-level group, each subfolder nests
-    // under it, and a book sitting loose in the root belongs to the folder's
-    // own group — exactly what a manual folder import produces.
-    expect(groupNames(files)).toEqual(['watched/SciFi', 'watched/Poetry', 'watched']);
+    // Only subfolders under the watched folder become groups; a book sitting
+    // loose in the root stays in the library root ('').
+    expect(groupNames(files)).toEqual(['SciFi', 'Poetry', '']);
   });
 
   it('keeps books in the library root for a flattened folder', () => {
@@ -61,6 +60,6 @@ describe('auto-import: grouping of newly-found books', () => {
       false,
     );
 
-    expect(groupNames(files)).toEqual(['Books/SciFi', 'Books']);
+    expect(groupNames(files)).toEqual(['SciFi', '']);
   });
 });

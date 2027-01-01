@@ -5,7 +5,7 @@ import BookshelvesDialog from './components/BookshelvesDialog';
 import clsx from 'clsx';
 import * as React from 'react';
 import { MdChevronRight } from 'react-icons/md';
-import { useState, useRef, useEffect, Suspense, useCallback } from 'react';
+import { useState, useRef, useEffect, Suspense, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { ReadonlyURLSearchParams, useSearchParams } from 'next/navigation';
 
@@ -61,6 +61,12 @@ import { useAuth } from '@/context/AuthContext';
 import { useThemeStore } from '@/store/themeStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useShallow } from 'zustand/react/shallow';
+import { saveBookshelfGroupChanges } from '@/services/bookshelves/groupChanges';
+import {
+  renameBookshelfGroupOrder,
+  renameBookshelfOrderTimes,
+} from '@/services/bookshelves/ordering';
+import { setBookGroup } from '@/utils/book';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useFileSyncStore } from '@/store/fileSyncStore';
@@ -164,6 +170,7 @@ import ImportMenuPopup from './components/ImportMenuPopup';
 import GroupHeader from './components/GroupHeader';
 import FailedImportsDialog, { FailedImport } from './components/FailedImportsDialog';
 import ImportFromFolderDialog, {
+  DEFAULT_FORMAT_GROUPS,
   ImportFromFolderResult,
 } from './components/ImportFromFolderDialog';
 import WebSourcesDialog from './components/WebSourcesDialog';
@@ -389,17 +396,29 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   });
   const activeShelfIdRef = useRef(activeShelfId);
   activeShelfIdRef.current = activeShelfId;
-  const activeTab: LibraryActiveTab = searchParams?.get('tab') === 'notes' ? 'notes' : 'books';
+  const [activeTab, setActiveTab] = useState<LibraryActiveTab>(() =>
+    searchParams?.get('tab') === 'notes' ? 'notes' : 'books',
+  );
 
+  const lastUrlShelfRef = useRef<string | null>(searchParams?.get('shelf') ?? null);
+  const lastUrlTabRef = useRef<string | null>(searchParams?.get('tab') ?? null);
   useEffect(() => {
-    const urlShelf = searchParams?.get('shelf');
-    if (urlShelf && urlShelf !== activeShelfId) {
-      setActiveShelfId(urlShelf);
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(ACTIVE_BOOKSHELF_STORAGE_KEY, urlShelf);
+    const urlShelf = searchParams?.get('shelf') ?? null;
+    if (urlShelf !== lastUrlShelfRef.current) {
+      lastUrlShelfRef.current = urlShelf;
+      if (urlShelf && urlShelf !== activeShelfIdRef.current) {
+        setActiveShelfId(urlShelf);
+        if (typeof window !== 'undefined') {
+          window.localStorage.setItem(ACTIVE_BOOKSHELF_STORAGE_KEY, urlShelf);
+        }
       }
     }
-  }, [searchParams, activeShelfId]);
+    const urlTab = searchParams?.get('tab') ?? null;
+    if (urlTab !== lastUrlTabRef.current) {
+      lastUrlTabRef.current = urlTab;
+      setActiveTab(urlTab === 'notes' ? 'notes' : 'books');
+    }
+  }, [searchParams]);
 
   const handleToggleMobileSidebarPin = useCallback(() => {
     setMobileSidebarPinned((prev) => {
@@ -435,7 +454,10 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
 
   const handleSelectShelf = useCallback(
     (shelfId: string) => {
+      lastUrlShelfRef.current = shelfId;
+      lastUrlTabRef.current = null;
       setActiveShelfId(shelfId);
+      setActiveTab('books');
       if (typeof window !== 'undefined') {
         window.localStorage.setItem(ACTIVE_BOOKSHELF_STORAGE_KEY, shelfId);
       }
@@ -454,6 +476,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
 
   const handleSelectTab = useCallback(
     (tab: LibraryActiveTab) => {
+      lastUrlTabRef.current = tab === 'notes' ? 'notes' : null;
+      setActiveTab(tab);
       const params = new URLSearchParams(window.location.search);
       if (tab === 'notes') {
         handleSetSelectMode(false);
@@ -470,6 +494,10 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     [router, activeShelfId],
   );
   const [loading, setLoading] = useState(false);
+  const [importProgress, setImportProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
+  const cancelImportRef = useRef(false);
   // Seed from the library store: if we already have books in memory (the
   // common reader → library return path), treat the page as loaded
   // immediately. This prevents `showBookshelf` from briefly being false on
@@ -509,6 +537,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     initialMinSizeKB?: number;
     initialReadInPlace?: boolean;
     initialAutoImport?: boolean;
+    initialView?: 'import' | 'watched';
+    targetShelfId?: string;
   } | null>(null);
   const [currentGroupPath, setCurrentGroupPath] = useState<string | undefined>(undefined);
   const [currentVirtualGroup, setCurrentVirtualGroup] = useState<{
@@ -1162,10 +1192,19 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   ): Promise<{ failedPaths: string[]; importedCount: number }> =>
     // Whole runs are serialized (see enqueueImportRun); the lookup index is
     // built inside the run so a queued run sees everything the previous one
-    // imported.
+    // imported. Keep the UI interactive with a non-blocking progress pill
+    // instead of a full-screen blocking spinner.
     enqueueImportRun(() => {
-      setLoading(true);
-      return importBooksRun(files, groupId, options).finally(() => setLoading(false));
+      cancelImportRef.current = false;
+      if (!options.silent) {
+        setImportProgress({ done: 0, total: files.length });
+      }
+      return importBooksRun(files, groupId, options).finally(() => {
+        cancelImportRef.current = false;
+        if (!options.silent) {
+          setImportProgress(null);
+        }
+      });
     });
 
   const importBooksRun = async (
@@ -1322,12 +1361,55 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     // A true worker pool (not the old barrier batches of 4): a slow file no
     // longer stalls three finished siblings, and each completed book streams
     // into the store immediately so the shelf renders incrementally.
-    await runWithConcurrency(effectiveFiles, IMPORT_CONCURRENCY, async (selectedFile) => {
+    // Use lower concurrency when heavy comic archives are present and yield
+    // briefly between files so the UI stays responsive on desktop and Android.
+    const hasComicArchive = effectiveFiles.some((f) => {
+      const name = (f.name || f.file?.name || f.path || '').toLowerCase();
+      return /\.(cbz|cbr|cb7|cbt|zip)$/.test(name);
+    });
+    const concurrency = hasComicArchive ? Math.min(2, IMPORT_CONCURRENCY) : IMPORT_CONCURRENCY;
+    let processedCount = 0;
+    if (!options.silent) {
+      setImportProgress({ done: 0, total: effectiveFiles.length });
+    }
+    const activeTargetShelf = !options.silent
+      ? readBookshelves(useSettingsStore.getState().settings).find(
+          (s) => s.id === activeShelfIdRef.current,
+        )
+      : undefined;
+    await runWithConcurrency(effectiveFiles, concurrency, async (selectedFile) => {
+      if (cancelImportRef.current) return;
       const rows = await processFile(selectedFile);
+      processedCount += 1;
+      if (!options.silent) {
+        setImportProgress({ done: processedCount, total: effectiveFiles.length });
+      }
       if (rows) {
+        if (activeTargetShelf?.manual) {
+          const batchHashes = rows.filter((b) => !b.deletedAt).map((b) => b.hash);
+          const brandNew = batchHashes.filter((h) => !existingBookHashes.has(h));
+          const existing = batchHashes.filter((h) => existingBookHashes.has(h));
+          if (brandNew.length > 0) {
+            await assignImportedBooksToManualShelf(
+              useSettingsStore.getState().settings,
+              envConfig,
+              activeTargetShelf.id,
+              brandNew,
+            );
+          }
+          if (existing.length > 0) {
+            await addBooksToManualShelf(
+              useSettingsStore.getState().settings,
+              envConfig,
+              activeTargetShelf.id,
+              existing,
+            );
+          }
+        }
         await updateBooks(envConfig, rows, { skipSave: true });
         checkpoint.touch();
       }
+      await new Promise((resolve) => setTimeout(resolve, 16));
     });
 
     // Persist whatever the last checkpoint hasn't covered.
@@ -1335,37 +1417,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       importNeedsSave = true;
       await checkpoint.flush();
       importNeedsSave = false;
-    }
-
-    // If the user interactively imported books while viewing a manual shelf,
-    // place brand-new books directly (and exclusively) into that manual shelf,
-    // and add already-existing library books to the manual shelf without
-    // removing them from `default`.
-    if (!options.silent && importedHashes.length > 0) {
-      const liveSettings = useSettingsStore.getState().settings;
-      const currentShelf = readBookshelves(liveSettings).find(
-        (s) => s.id === activeShelfIdRef.current,
-      );
-      if (currentShelf?.manual) {
-        const brandNewHashes = importedHashes.filter((h) => !existingBookHashes.has(h));
-        const alreadyInLibraryHashes = importedHashes.filter((h) => existingBookHashes.has(h));
-        if (brandNewHashes.length > 0) {
-          await assignImportedBooksToManualShelf(
-            useSettingsStore.getState().settings,
-            envConfig,
-            currentShelf.id,
-            brandNewHashes,
-          );
-        }
-        if (alreadyInLibraryHashes.length > 0) {
-          await addBooksToManualShelf(
-            useSettingsStore.getState().settings,
-            envConfig,
-            currentShelf.id,
-            alreadyInLibraryHashes,
-          );
-        }
-      }
     }
 
     pushLibrary();
@@ -1416,11 +1467,14 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     // re-parse/re-toast a bad file on every focus.
     const existingPaths = collectKnownSourcePaths(library, osPlatform);
     for (const key of autoImportFailedPathsRef.current) existingPaths.add(key);
-    const newFiles: SelectedFile[] = [];
+    const newFilesByShelf = new Map<string, SelectedFile[]>();
     // Read from the live store: the scan that follows a dialog import can run
     // before this closure sees the filters that import just recorded.
-    const { autoImportFolderFormats: formatsByFolder, autoImportFolderMinSizes: minSizesByFolder } =
-      useSettingsStore.getState().settings;
+    const {
+      autoImportFolderFormats: formatsByFolder,
+      autoImportFolderMinSizes: minSizesByFolder,
+      autoImportFolderShelves: shelvesByFolder,
+    } = useSettingsStore.getState().settings;
     for (const folder of folders) {
       try {
         const watchedExts = getWatchedFolderExtensions(folder, formatsByFolder);
@@ -1445,9 +1499,12 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         // imported flat, each file carries the watched folder as `basePath` so
         // `importBooks` seats the book in the group its subfolder implies —
         // the same group the folder's initial import used (issue #5423).
-        newFiles.push(
+        const targetShelfId = getWatchedFolderShelfId(folder, shelvesByFolder);
+        const batch = newFilesByShelf.get(targetShelfId) ?? [];
+        batch.push(
           ...toWatchedFolderImports(folder, fresh, isFlattenedAutoImportFolder(folder)),
         );
+        if (batch.length > 0) newFilesByShelf.set(targetShelfId, batch);
         for (const entry of fresh) {
           // Prevent the same file matching again via a later overlapping folder.
           const key = normalizeFilePathForIndex(entry.fullPath, osPlatform);
@@ -1459,11 +1516,29 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         console.error('Auto-import: failed to scan folder', folder, e);
       }
     }
-    if (newFiles.length > 0) {
-      const { failedPaths } = await importBooks(newFiles, undefined, { silent: true });
+    for (const [shelfId, batch] of newFilesByShelf.entries()) {
+      if (batch.length === 0) continue;
+      const beforeHashes = new Set(
+        useLibraryStore
+          .getState()
+          .library.filter((b) => !b.deletedAt)
+          .map((b) => b.hash),
+      );
+      const { failedPaths } = await importBooks(batch, undefined, { silent: true });
       for (const p of failedPaths) {
         const key = normalizeFilePathForIndex(p, osPlatform);
         if (key) autoImportFailedPathsRef.current.add(key);
+      }
+      const liveSettings = useSettingsStore.getState().settings;
+      const targetShelf = readBookshelves(liveSettings).find((s) => s.id === shelfId);
+      if (targetShelf?.manual) {
+        const addedHashes = useLibraryStore
+          .getState()
+          .library.filter((b) => !b.deletedAt && !beforeHashes.has(b.hash))
+          .map((b) => b.hash);
+        if (addedHashes.length > 0) {
+          await assignImportedBooksToManualShelf(liveSettings, envConfig, shelfId, addedHashes);
+        }
       }
     }
   };
@@ -1482,6 +1557,23 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     folders: settings.autoImportFolders ?? [],
     scanAndImport: autoImportFromWatchedFolders,
   });
+
+  useEffect(() => {
+    const handleRescanWatchedFolders = (e: CustomEvent) => {
+      const done = (e.detail as { done?: () => void } | undefined)?.done;
+      const liveFolders = useSettingsStore.getState().settings.autoImportFolders ?? [];
+      if (liveFolders.length > 0 && isTauriAppPlatform() && !appService?.isIOSApp) {
+        void autoImportFromWatchedFolders(liveFolders).finally(() => done?.());
+      } else {
+        done?.();
+      }
+    };
+    eventDispatcher.on('rescan-watched-folders', handleRescanWatchedFolders);
+    return () => {
+      eventDispatcher.off('rescan-watched-folders', handleRescanWatchedFolders);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appService]);
 
   // Queue downloads (the TransferQueuePanel path) report progress into the
   // transfer store instead of through this hook. Bookshelf reads them straight
@@ -1932,12 +2024,97 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
    * wants them. Derived from `settings` (not the store snapshot) so removing or
    * re-pointing a folder re-renders the list immediately.
    */
+  useEffect(() => {
+    const handleShowWatchedFolders = (e: CustomEvent) => {
+      const requestedShelfId = (e.detail as { shelfId?: string } | undefined)?.shelfId;
+      const savedDir =
+        typeof window !== 'undefined'
+          ? window.localStorage.getItem(LAST_IMPORT_FOLDER_KEY) || ''
+          : '';
+      const savedMode =
+        typeof window !== 'undefined' &&
+        window.localStorage.getItem(LAST_IMPORT_FOLDER_MODE_KEY) === 'flatten'
+          ? 'flatten'
+          : 'keep';
+      setImportFromFolderState({
+        initialDirectory: savedDir,
+        initialFolderMode: savedMode,
+        initialReadInPlace: true,
+        initialAutoImport: true,
+        initialView: 'watched',
+        targetShelfId: requestedShelfId || activeShelfIdRef.current,
+      });
+    };
+    eventDispatcher.on('show-watched-folders', handleShowWatchedFolders);
+    return () => {
+      eventDispatcher.off('show-watched-folders', handleShowWatchedFolders);
+    };
+  }, []);
+
+  const getWatchedFolderShelfId = (
+    folderPath: string,
+    shelvesMap?: Record<string, string>,
+  ): string => {
+    if (!shelvesMap) return 'default';
+    if (shelvesMap[folderPath]) return shelvesMap[folderPath];
+    const target = normalizeRoot(folderPath);
+    for (const [key, val] of Object.entries(shelvesMap)) {
+      if (normalizeRoot(key) === target) return val;
+    }
+    return 'default';
+  };
+
   const watchedFolders = (settings.autoImportFolders ?? []).map((path) => ({
     path,
     flatten: (settings.autoImportFlattenFolders ?? []).some(
       (r) => normalizeRoot(r) === normalizeRoot(path),
     ),
+    extensions: settings.autoImportFolderFormats?.[path],
+    shelfId: getWatchedFolderShelfId(path, settings.autoImportFolderShelves),
   }));
+
+  const watchedFolderShelves = useMemo(
+    () =>
+      readBookshelves(settings)
+        .filter((s) => s.enabled && !s.opds)
+        .map((s) => ({
+          id: s.id,
+          label: s.name || _(s.id === 'default' ? 'Default' : s.id === 'recent' ? 'Recently read' : s.id === 'audiobooks' ? 'Audiobooks' : s.id === 'podcasts' ? 'Podcasts' : s.id === 'finished' ? 'Finished' : s.id),
+        })),
+    [settings, _],
+  );
+
+  const handleSetWatchedFolderShelf = async (path: string, shelfId: string) => {
+    const liveSettings = useSettingsStore.getState().settings;
+    const nextShelves = { ...(liveSettings.autoImportFolderShelves ?? {}), [path]: shelfId };
+    const nextSettings = { ...liveSettings, autoImportFolderShelves: nextShelves };
+    setSettings(nextSettings);
+    try {
+      await saveSettings(envConfig, nextSettings);
+    } catch (e) {
+      console.error('Failed to persist autoImportFolderShelves update:', e);
+    }
+  };
+
+  const detectDirectoryFormatGroups = async (directory: string): Promise<string[]> => {
+    if (!appService || !directory) return [];
+    try {
+      await appService.allowPathsInScopes?.([directory], true);
+      const allExts = DEFAULT_FORMAT_GROUPS.flatMap((g) => g.exts);
+      const files = await appService.readDirectory(directory, 'None', allExts);
+      const foundExts = new Set<string>();
+      for (const file of files) {
+        if (isInHiddenDir(file.path)) continue;
+        const ext = file.path.split('.').pop()?.toLowerCase();
+        if (ext) foundExts.add(ext);
+      }
+      return DEFAULT_FORMAT_GROUPS.filter((g) => g.exts.some((ext) => foundExts.has(ext))).map(
+        (g) => g.id,
+      );
+    } catch {
+      return [];
+    }
+  };
 
   const isFlattenedAutoImportFolder = (directory: string): boolean => {
     const target = normalizeRoot(directory);
@@ -2131,6 +2308,9 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     // checkbox. `result.autoImport` already implies `readInPlace` (the dialog
     // gates it), so registration above has run; unchecking removes the folder
     // from the watched set while leaving it registered as read-in-place.
+    if (result.autoImport && activeShelfIdRef.current) {
+      await handleSetWatchedFolderShelf(result.directory, activeShelfIdRef.current);
+    }
     await setAutoImportFolder(
       result.directory,
       result.autoImport,
@@ -2138,6 +2318,44 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       result.extensions,
       result.minSizeKB,
     );
+
+    // When explicitly requested, restore soft-deleted entries from this folder
+    // so files removed earlier inside the app can be brought back cleanly.
+    if (result.includeDeleted) {
+      const normalizedRoot = normalizeRoot(result.directory).toLowerCase();
+      const now = Date.now();
+      const currentLib = useLibraryStore.getState().library;
+      const toRestore = currentLib
+        .filter((b) => {
+          if (!b.deletedAt || !b.filePath) return false;
+          const p = normalizeRoot(b.filePath).toLowerCase();
+          return p === normalizedRoot || p.startsWith(`${normalizedRoot}/`);
+        })
+        .map((b) => ({
+          ...b,
+          deletedAt: null,
+          updatedAt: now,
+        }));
+      if (toRestore.length > 0) {
+        const activeShelf = readBookshelves(useSettingsStore.getState().settings).find(
+          (s) => s.id === activeShelfIdRef.current,
+        );
+        if (activeShelf?.manual) {
+          await addBooksToManualShelf(
+            useSettingsStore.getState().settings,
+            envConfig,
+            activeShelf.id,
+            toRestore.map((b) => b.hash),
+          );
+        }
+        await updateBooks(envConfig, toRestore);
+        eventDispatcher.dispatch('toast', {
+          type: 'success',
+          message: _('Restored {{count}} removed title(s)', { count: toRestore.length }),
+          timeout: 2500,
+        });
+      }
+    }
 
     // Re-grant scopes for the directory before scanning. This matters
     // when `result.directory` came from somewhere the dialog plugin
@@ -2314,6 +2532,74 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     setShowDetailsBook(book);
   };
 
+  const [editingGroupPath, setEditingGroupPath] = useState<string | null>(null);
+  const [editingGroupName, setEditingGroupName] = useState('');
+  const [renamingGroup, setRenamingGroup] = useState(false);
+
+  const handleCommitInlineGroupRename = async (oldFullPath: string) => {
+    if (renamingGroup) return;
+    const rawSegment = editingGroupName.trim().replace(/\//g, '');
+    setEditingGroupPath(null);
+    if (!rawSegment) return;
+    const slashIdx = oldFullPath.lastIndexOf('/');
+    const parentPrefix = slashIdx >= 0 ? oldFullPath.slice(0, slashIdx) : '';
+    const newFullPath = parentPrefix ? `${parentPrefix}/${rawSegment}` : rawSegment;
+    if (newFullPath === oldFullPath) return;
+
+    setRenamingGroup(true);
+    try {
+      const base = readBookshelves(useSettingsStore.getState().settings);
+      const names = useLibraryStore
+        .getState()
+        .getGroups()
+        .map((g) => g.name);
+      const draft = base.map((shelf) => {
+        const manualOrder = renameBookshelfGroupOrder(
+          shelf.manualOrder,
+          names,
+          oldFullPath,
+          newFullPath,
+        );
+        return manualOrder === shelf.manualOrder
+          ? shelf
+          : {
+              ...shelf,
+              manualOrder,
+              manualOrderUpdatedAt: renameBookshelfOrderTimes(
+                shelf.manualOrderUpdatedAt,
+                oldFullPath,
+                newFullPath,
+              ),
+            };
+      });
+      const changed = useLibraryStore
+        .getState()
+        .library.filter(
+          (book) =>
+            !book.deletedAt &&
+            (book.groupName === oldFullPath || book.groupName?.startsWith(`${oldFullPath}/`)),
+        )
+        .map((book) => {
+          const next = { ...book };
+          const updatedName = newFullPath + book.groupName!.slice(oldFullPath.length);
+          setBookGroup(next, getGroupId(updatedName), updatedName);
+          return next;
+        });
+      await saveBookshelfGroupChanges(envConfig, base, draft, changed, {
+        from: oldFullPath,
+        to: newFullPath,
+      });
+      handleNavigateToPath(newFullPath);
+    } catch {
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: _('Failed to save bookshelves.'),
+      });
+    } finally {
+      setRenamingGroup(false);
+    }
+  };
+
   const handleNavigateToPath = (path: string | undefined) => {
     const group = path ? getGroupId(path) || '' : '';
     setIsSelectAll(false);
@@ -2446,14 +2732,41 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           <Spinner loading />
         </div>
       )}
+      {importProgress && (
+        <div
+          role='status'
+          aria-live='polite'
+          className={clsx(
+            'bg-base-100/95 border-base-300 eink-bordered fixed end-4 z-50 flex max-w-xs items-center gap-2.5 rounded-full border px-3.5 py-2 shadow-lg backdrop-blur-sm',
+            isBackgroundSyncing ? 'bottom-16' : 'bottom-4',
+          )}
+        >
+          <span className='loading loading-infinity loading-xs text-primary shrink-0' />
+          <span className='truncate text-xs font-medium'>
+            {_('Importing books...')} ({importProgress.done}/{importProgress.total})
+          </span>
+          <button
+            type='button'
+            aria-label={_('Cancel')}
+            title={_('Cancel')}
+            onClick={() => {
+              cancelImportRef.current = true;
+              setImportProgress(null);
+            }}
+            className='hover:bg-base-300/70 ms-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs leading-none opacity-70 hover:opacity-100'
+          >
+            ×
+          </button>
+        </div>
+      )}
       {isBackgroundSyncing && (
         <div
           role='status'
           aria-live='polite'
           data-sync-kind={activeFileSyncKind ?? undefined}
-          className='bg-base-100/95 border-base-300 eink-bordered pointer-events-none fixed bottom-4 end-4 z-50 flex max-w-xs items-center gap-2.5 rounded-full border px-3.5 py-2 shadow-lg backdrop-blur-sm'
+          className='bg-base-100/95 border-base-300 eink-bordered fixed bottom-4 end-4 z-50 flex max-w-xs items-center gap-2.5 rounded-full border px-3.5 py-2 shadow-lg backdrop-blur-sm'
         >
-          <span className='loading loading-spinner loading-xs text-primary shrink-0' />
+          <span className='loading loading-infinity loading-xs text-primary shrink-0' />
           <div className='flex min-w-0 flex-col'>
             <span className='truncate text-xs font-medium'>
               {activeFileSync?.progressLabel || _('Syncing...')}
@@ -2464,6 +2777,22 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               </span>
             )}
           </div>
+          <button
+            type='button'
+            aria-label={_('Cancel')}
+            title={_('Cancel')}
+            onClick={() => {
+              useFileSyncStore.getState().requestCancel();
+              eventDispatcher.dispatch('toast', {
+                type: 'info',
+                message: _('Sync cancelled'),
+                timeout: 1800,
+              });
+            }}
+            className='hover:bg-base-300/70 ms-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs leading-none opacity-70 hover:opacity-100'
+          >
+            ×
+          </button>
         </div>
       )}
       <div className='flex min-h-0 grow'>
@@ -2569,7 +2898,37 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
                         className='text-neutral-content rtl:-scale-x-100'
                       />
                       {isLast ? (
-                        <span className='truncate rounded-sm px-2 py-1'>{crumb.name}</span>
+                        editingGroupPath === crumb.path ? (
+                          <input
+                            type='text'
+                            autoFocus
+                            value={editingGroupName}
+                            onChange={(e) => setEditingGroupName(e.target.value)}
+                            onBlur={() => void handleCommitInlineGroupRename(crumb.path)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleCommitInlineGroupRename(crumb.path);
+                              } else if (e.key === 'Escape') {
+                                setEditingGroupPath(null);
+                              }
+                            }}
+                            aria-label={_('Rename group')}
+                            className='input input-xs input-bordered bg-base-100 h-7 w-44 text-sm font-medium'
+                          />
+                        ) : (
+                          <button
+                            type='button'
+                            onClick={() => {
+                              setEditingGroupName(crumb.name);
+                              setEditingGroupPath(crumb.path);
+                            }}
+                            title={_('Click to rename')}
+                            className='hover:bg-base-300 text-base-content cursor-text truncate rounded-sm px-2 py-1 font-medium transition-colors'
+                          >
+                            {crumb.name}
+                          </button>
+                        )
                       ) : (
                         <button
                           onClick={() => handleNavigateToPath(crumb.path)}
@@ -2749,10 +3108,19 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           initialAutoImport={importFromFolderState.initialAutoImport}
           isRegisteredExternalRoot={isRegisteredExternalRoot}
           watchedFolders={watchedFolders}
+          initialView={importFromFolderState.initialView}
+          activeShelfId={importFromFolderState.targetShelfId || activeShelfId}
+          shelves={watchedFolderShelves}
+          onSetWatchedFolderShelf={(path, shelfId) => void handleSetWatchedFolderShelf(path, shelfId)}
           onUnwatchFolder={(path) => void setAutoImportFolder(path, false, false)}
           onSetWatchedFolderFlatten={(path, flatten) =>
             void setAutoImportFolder(path, true, flatten)
           }
+          onSetWatchedFolderFormats={(path, extensions) => {
+            const folder = watchedFolders.find((f) => f.path === path);
+            void setAutoImportFolder(path, true, folder?.flatten ?? false, extensions);
+          }}
+          onDetectDirectoryFormats={detectDirectoryFormatGroups}
           onPickDirectory={pickImportDirectory}
           onCancel={() => setImportFromFolderState(null)}
           onConfirm={(result) => {

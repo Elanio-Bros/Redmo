@@ -65,14 +65,21 @@ export const getDirPath = (filePath: string) => {
 
 /**
  * Group name a book imported from a folder belongs to: its directory made
- * relative to the *parent* of `basePath`, so the imported folder itself
- * becomes the top-level group ("Books") and every subfolder nests under it
- * ("Books/SciFi"). Books sitting loose in `basePath` get the folder's own
- * group. Backslashes are normalized, so Windows paths derive the same names.
+ * relative to `basePath` itself, so books directly inside `basePath` stay in
+ * the library root ('') and only subfolders under `basePath` become groups
+ * (e.g. `basePath/SciFi/book.epub` -> `"SciFi"`,
+ * `basePath/SciFi/Dune/book.epub` -> `"SciFi/Dune"`).
+ * Backslashes are normalized, so Windows paths derive the same names.
  */
 export const getFolderImportGroupName = (filePath: string, basePath: string) => {
-  const rootPath = getDirPath(basePath);
-  return getDirPath(filePath).replace(rootPath, '').replace(/^\//, '');
+  const normalizedBase = basePath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const fileDir = getDirPath(filePath);
+  if (fileDir === normalizedBase) return '';
+  if (normalizedBase && fileDir.startsWith(`${normalizedBase}/`)) {
+    return fileDir.slice(normalizedBase.length + 1);
+  }
+  const rootPath = getDirPath(normalizedBase);
+  return fileDir.replace(rootPath, '').replace(/^\//, '');
 };
 
 export const joinPaths = async (...paths: string[]) => {

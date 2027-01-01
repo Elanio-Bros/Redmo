@@ -59,7 +59,7 @@ export const useMakeBookAvailable = ({
         if (!book.downloadedAt || !book.coverDownloadedAt) {
           book.downloadedAt = Date.now();
           book.coverDownloadedAt = Date.now();
-          await updateBook(envConfig, book);
+          void updateBook(envConfig, book);
         }
         return true;
       }

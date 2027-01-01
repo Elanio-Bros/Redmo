@@ -1,9 +1,10 @@
 import clsx from 'clsx';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MdFolderOpen } from 'react-icons/md';
 
 import { useTranslation } from '@/hooks/useTranslation';
 import { useKeyDownActions } from '@/hooks/useKeyDownActions';
+import { eventDispatcher } from '@/utils/event';
 import { getFilename } from '@/utils/path';
 import Dialog from '@/components/Dialog';
 import BoxedList from '@/components/settings/primitives/BoxedList';
@@ -84,6 +85,8 @@ export interface ImportFromFolderResult {
    * `false` whenever `readInPlace` is off. Defaults to `false`.
    */
   autoImport: boolean;
+  /** When `true`, restore any soft-deleted library entries found in `directory`. */
+  includeDeleted?: boolean;
 }
 
 interface ImportFromFolderDialogProps {
@@ -137,6 +140,10 @@ interface ImportFromFolderDialogProps {
    * sub-page; an empty list (the default) hides its entry row entirely.
    */
   watchedFolders?: WatchedFolder[];
+  initialView?: 'import' | 'watched';
+  activeShelfId?: string;
+  shelves?: Array<{ id: string; label: string }>;
+  onSetWatchedFolderShelf?: (path: string, shelfId: string) => void;
   /**
    * Stop auto-importing from `path`. Applied immediately by the caller, not on
    * OK — the sub-page manages folders other than the one being imported, and
@@ -145,6 +152,13 @@ interface ImportFromFolderDialogProps {
   onUnwatchFolder?: (path: string) => void;
   /** Change the folder structure future auto-imports from `path` use. */
   onSetWatchedFolderFlatten?: (path: string, flatten: boolean) => void;
+  /** Change the file extensions future auto-imports from `path` scan. */
+  onSetWatchedFolderFormats?: (path: string, extensions: string[]) => void;
+  /**
+   * Scan `directory` and return the IDs of {@link DEFAULT_FORMAT_GROUPS} found
+   * inside it so the dialog can auto-check matching extensions.
+   */
+  onDetectDirectoryFormats?: (directory: string) => Promise<string[]>;
   /**
    * Pop the platform's native folder picker and return the chosen path,
    * or `undefined` when the user cancels. Required because folder
@@ -181,8 +195,14 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
   initialAutoImport = false,
   isRegisteredExternalRoot,
   watchedFolders = [],
+  initialView = 'import',
+  activeShelfId,
+  shelves = [],
+  onSetWatchedFolderShelf,
   onUnwatchFolder,
   onSetWatchedFolderFlatten,
+  onSetWatchedFolderFormats,
+  onDetectDirectoryFormats,
   onPickDirectory,
   onCancel,
   onConfirm,
@@ -226,10 +246,35 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
   // books in place, so it is only offered (and only takes effect) when the
   // folder is read in place; `effectiveAutoImport` enforces that.
   const [autoImport, setAutoImport] = useState<boolean>(initialAutoImport);
+  const [includeDeleted, setIncludeDeleted] = useState<boolean>(false);
   const [picking, setPicking] = useState(false);
+  const [detectingFormats, setDetectingFormats] = useState(false);
   // Which screen the dialog shows: the import form, or the sub-page listing
   // the folders already opted into auto-import.
-  const [view, setView] = useState<'import' | 'watched'>('import');
+  const [view, setView] = useState<'import' | 'watched'>(initialView);
+
+  const detectFormatsForDirectory = async (dir: string) => {
+    if (!dir || !onDetectDirectoryFormats) return;
+    setDetectingFormats(true);
+    try {
+      const detectedIds = await onDetectDirectoryFormats(dir);
+      const valid = detectedIds.filter((id) => DEFAULT_FORMAT_GROUPS.some((g) => g.id === id));
+      if (valid.length > 0) {
+        setSelectedGroups(new Set(valid));
+      }
+    } catch {
+      // Non-fatal: keep existing format selection
+    } finally {
+      setDetectingFormats(false);
+    }
+  };
+
+  useEffect(() => {
+    if (initialDirectory && onDetectDirectoryFormats) {
+      void detectFormatsForDirectory(initialDirectory);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const isRegisteredRoot = !!directory && (isRegisteredExternalRoot?.(directory) ?? false);
   const readInPlace = readInPlaceChoice ?? (isRegisteredRoot || initialReadInPlace);
@@ -296,6 +341,7 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
         if (!isCurrentDirectory(picked) && isRegisteredExternalRoot?.(picked)) {
           setReadInPlaceChoice((choice) => (choice === false ? null : choice));
         }
+        void detectFormatsForDirectory(picked);
       }
     } finally {
       setPicking(false);
@@ -322,6 +368,7 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
       flatten: folderMode === 'flatten',
       readInPlace,
       autoImport: effectiveAutoImport,
+      includeDeleted,
     });
   };
 
@@ -341,7 +388,10 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
       >
         <WatchedFoldersPane
           folders={watchedFolders}
+          shelves={shelves}
+          activeShelfId={activeShelfId}
           onBack={() => setView('import')}
+          onSetShelf={onSetWatchedFolderShelf}
           onUnwatch={(path) => {
             // Keep the form honest: confirming right after unwatching the very
             // folder being imported would put it straight back on the list.
@@ -354,6 +404,7 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
             if (isCurrentDirectory(path)) setFolderMode(flatten ? 'flatten' : 'keep');
             onSetWatchedFolderFlatten?.(path, flatten);
           }}
+          onSetFormats={onSetWatchedFolderFormats}
         />
       </Dialog>
     );
@@ -393,12 +444,29 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
               {directory || _('Choose a folder')}
             </span>
           </button>
+          <button
+            type='button'
+            onClick={() => {
+              onCancel();
+              eventDispatcher.dispatch('pick-comic-folder');
+            }}
+            className='text-primary hover:bg-primary/10 w-fit rounded-md px-2 py-1 text-xs font-medium transition-colors'
+          >
+            {_('From Image Folder')}
+          </button>
         </div>
 
         {/* Format checkboxes — laid out as a 2-column grid so 6 entries
             fit in three rows on phones without horizontal scrolling. */}
         <div className='flex flex-col gap-1.5'>
-          <span className='text-base-content/70 text-xs'>{_('File Formats')}</span>
+          <div className='flex items-center justify-between'>
+            <span className='text-base-content/70 text-xs'>{_('File Formats')}</span>
+            {detectingFormats && (
+              <span className='text-base-content/60 flex items-center gap-1 text-[11px]'>
+                <span className='loading loading-spinner loading-xs' />
+              </span>
+            )}
+          </div>
           <div className='grid grid-cols-2 gap-x-3 gap-y-2'>
             {DEFAULT_FORMAT_GROUPS.map((group) => {
               const checked = selectedGroups.has(group.id);
@@ -515,6 +583,25 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
               </span>
             </label>
           )}
+          <label
+            className={clsx(
+              'flex items-start gap-2 rounded-md px-1 py-1 text-sm',
+              'cursor-pointer hover:bg-base-200/50',
+            )}
+          >
+            <input
+              type='checkbox'
+              className='checkbox checkbox-sm mt-0.5'
+              checked={includeDeleted}
+              onChange={(e) => setIncludeDeleted(e.target.checked)}
+            />
+            <span className='select-none'>
+              <span className='block'>{_('Include previously removed files')}</span>
+              <span className='text-base-content/60 block text-xs'>
+                {_('Re-import files from this folder that were previously deleted from the library.')}
+              </span>
+            </span>
+          </label>
         </div>
 
         {/* Folder-structure mode — radios let the user choose between
@@ -564,17 +651,23 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
           </label>
         </div>
 
-        {/* Entry point to the watched-folders sub-page. Hidden until at least
-            one folder is watched — there is nothing to manage before that. */}
-        {watchedFolders.length > 0 && (
-          <BoxedList>
-            <NavigationRow
-              title={_('Watched Folders')}
-              status={watchedFolders.map((f) => getFilename(f.path) || f.path).join(', ')}
-              onClick={() => setView('watched')}
-            />
-          </BoxedList>
-        )}
+        {/* Entry point to the watched-folders sub-page for this shelf. */}
+        {(() => {
+          const shelfFolders = activeShelfId
+            ? watchedFolders.filter((f) => (f.shelfId || 'default') === activeShelfId)
+            : watchedFolders;
+          return (
+            shelfFolders.length > 0 && (
+              <BoxedList>
+                <NavigationRow
+                  title={_('Watched Folders')}
+                  status={shelfFolders.map((f) => getFilename(f.path) || f.path).join(', ')}
+                  onClick={() => setView('watched')}
+                />
+              </BoxedList>
+            )
+          );
+        })()}
 
         <div className='mt-1 flex justify-end gap-2 pb-2'>
           <button type='button' className='btn btn-ghost btn-sm' onClick={onCancel}>

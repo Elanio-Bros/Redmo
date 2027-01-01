@@ -73,7 +73,10 @@ interface FileSyncState {
    * {@link beginSync}); it is a no-op when the lock is free.
    */
   switchSync: (kind: FileSyncBackendKind, label: string) => void;
+  /** Whether cancellation was requested for the active sync run. */
+  cancelRequested: boolean;
   updateProgress: (kind: FileSyncBackendKind, label: string, detail?: string | null) => void;
+  requestCancel: () => void;
   endSync: (kind: FileSyncBackendKind) => void;
   setLastError: (kind: FileSyncBackendKind, message: string | null) => void;
 }
@@ -81,6 +84,7 @@ interface FileSyncState {
 export const useFileSyncStore = create<FileSyncState>((set, get) => ({
   byKind: {},
   activeKind: null,
+  cancelRequested: false,
   lastErrorByKind: {},
 
   beginSync: (kind, initialLabel) => {
@@ -89,6 +93,7 @@ export const useFileSyncStore = create<FileSyncState>((set, get) => ({
     if (get().activeKind !== null) return false;
     set((s) => ({
       activeKind: kind,
+      cancelRequested: false,
       byKind: {
         ...s.byKind,
         [kind]: {
@@ -134,8 +139,16 @@ export const useFileSyncStore = create<FileSyncState>((set, get) => ({
       },
     })),
 
+  requestCancel: () =>
+    set((s) => ({
+      cancelRequested: true,
+      activeKind: null,
+      byKind: Object.fromEntries(Object.keys(s.byKind).map((k) => [k, IDLE])),
+    })),
+
   endSync: (kind) =>
     set((s) => ({
+      cancelRequested: s.activeKind === kind ? false : s.cancelRequested,
       activeKind: s.activeKind === kind ? null : s.activeKind,
       byKind: { ...s.byKind, [kind]: IDLE },
     })),

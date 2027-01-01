@@ -63,7 +63,6 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
     : globalGroupBy;
   const hasPerShelfSort = activeShelf?.useGlobalSort === false;
   const displayedSort = activeShelf ? resolveBookshelfSort(activeShelf, globalSort) : globalSort;
-  const sortBy = displayedSort.by;
   const primaryIsImplicit =
     !hasPerShelfSort &&
     !searchParams?.get('sort') &&
@@ -101,6 +100,46 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
     awaitingResolvedOrderRef.current = false;
     latestPriorityOrderRef.current = priorityOrder;
   }
+
+  const [showSortOptionsPicker, setShowSortOptionsPicker] = React.useState(false);
+  const [draftPriorityOrder, setDraftPriorityOrder] = React.useState<LibrarySortCriterion[]>(
+    () => latestPriorityOrderRef.current,
+  );
+  const defaultVisibleCriteria: LibraryMetadataSortByType[] = [
+    LibrarySortByType.Title,
+    LibrarySortByType.Updated,
+    LibrarySortByType.Author,
+  ];
+  const visibleSortCriteria = React.useMemo(() => {
+    const raw =
+      settings.libraryVisibleSortCriteria && settings.libraryVisibleSortCriteria.length > 0
+        ? settings.libraryVisibleSortCriteria
+        : defaultVisibleCriteria;
+    const set = new Set<LibraryMetadataSortByType>(raw);
+    set.add(LibrarySortByType.Title);
+    return set;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.libraryVisibleSortCriteria]);
+
+  const toggleVisibleCriterion = async (key: LibraryMetadataSortByType) => {
+    if (key === LibrarySortByType.Title) return;
+    const next = new Set(visibleSortCriteria);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    next.add(LibrarySortByType.Title);
+    await saveSysSettings(envConfig, 'libraryVisibleSortCriteria', Array.from(next));
+  };
+
+  const displayedPriorityOrder = draftPriorityOrder.filter((item) =>
+    visibleSortCriteria.has(item.by),
+  );
+
+  // Dragging criteria only updates the local draft; sorting applies only when clicking Reorganize.
+  const handleReorderVisible = (nextVisible: LibrarySortCriterion[]) => {
+    const visibleSet = new Set(nextVisible.map((c) => c.by));
+    const hiddenTail = draftPriorityOrder.filter((c) => !visibleSet.has(c.by));
+    setDraftPriorityOrder([...nextVisible, ...hiddenTail]);
+  };
 
   const sortLabels = Object.fromEntries(
     METADATA_SORT_BY_ORDER.map((value) => [value, _(BOOKSHELF_SORT_LABELS[value])]),
@@ -176,13 +215,46 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
       thenAscending: secondary ? secondary.ascending : true,
     };
 
-    // Save sort order per bookshelf so each shelf keeps its own independent order.
-    await updateBookshelf(envConfig, targetShelfId, (shelf) => ({
-      ...shelf,
-      useGlobalSort: false,
-      sort: nextSort,
-      sortOrder: next,
-    }));
+    // Apply strictly to the currently open view:
+    // - Inside a group (?group=X): clear ONLY that group's manual drag order.
+    // - Outside a group (root): clear ONLY the root scope manual drag order,
+    //   preserving any custom manual order inside groups.
+    const currentGroupParam = params.get('group');
+    const resolvedGroupName = currentGroupParam
+      ? useLibraryStore.getState().getGroupName(currentGroupParam)
+      : undefined;
+    const rootScopeKey = `${groupBy}:`;
+    const activeGroupScopeKey = currentGroupParam
+      ? `${groupBy}:${resolvedGroupName || currentGroupParam}`
+      : null;
+
+    await updateBookshelf(envConfig, targetShelfId, (shelf) => {
+      const nextManualOrder = shelf.manualOrder ? { ...shelf.manualOrder } : undefined;
+      const nextManualTimes = shelf.manualOrderUpdatedAt
+        ? { ...shelf.manualOrderUpdatedAt }
+        : undefined;
+      if (nextManualOrder) {
+        const keyToDelete = activeGroupScopeKey ?? rootScopeKey;
+        delete nextManualOrder[keyToDelete];
+        if (nextManualTimes) delete nextManualTimes[keyToDelete];
+        if (currentGroupParam) {
+          for (const key of Object.keys(nextManualOrder)) {
+            if (key === `${groupBy}:${currentGroupParam}`) {
+              delete nextManualOrder[key];
+              if (nextManualTimes) delete nextManualTimes[key];
+            }
+          }
+        }
+      }
+      return {
+        ...shelf,
+        useGlobalSort: false,
+        sort: nextSort,
+        sortOrder: next,
+        manualOrder: nextManualOrder,
+        manualOrderUpdatedAt: nextManualTimes,
+      };
+    });
 
     clearSortParams(params);
     navigateToLibrary(router, `${params.toString()}`);
@@ -202,37 +274,12 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
     return run;
   };
 
-  const handleReorder = (next: LibrarySortCriterion[]) => {
-    latestPriorityOrderRef.current = next;
-    return enqueueSortCommit(() => commitSortOrder(next));
-  };
-
-  const handleToggleCustom = () => {
-    if (sortBy === LibrarySortByType.Custom) {
-      const next = latestPriorityOrderRef.current;
-      return enqueueSortCommit(() => commitSortOrder(next));
-    }
-    return enqueueSortCommit(async () => {
-      const params = new URLSearchParams(window.location.search);
-      const targetShelfId = params.get('shelf') || 'default';
-      await updateBookshelf(envConfig, targetShelfId, (shelf) => ({
-        ...shelf,
-        useGlobalSort: false,
-        customSortFallback:
-          shelf.sort.by !== LibrarySortByType.Custom ? shelf.sort : shelf.customSortFallback,
-        sort: { ...shelf.sort, by: LibrarySortByType.Custom },
-      }));
-      clearSortParams(params);
-      navigateToLibrary(router, `${params.toString()}`);
-    });
-  };
-
   const handleToggleCriterionDirection = (by: LibraryMetadataSortByType) => {
-    const next = latestPriorityOrderRef.current.map((criterion) =>
-      criterion.by === by ? { ...criterion, ascending: !criterion.ascending } : criterion,
+    setDraftPriorityOrder((prev) =>
+      prev.map((criterion) =>
+        criterion.by === by ? { ...criterion, ascending: !criterion.ascending } : criterion,
+      ),
     );
-    latestPriorityOrderRef.current = next;
-    return enqueueSortCommit(() => commitSortOrder(next));
   };
 
   return (
@@ -284,7 +331,7 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
       {/* Group By - Collapsible */}
       <hr aria-hidden='true' className='border-base-200 my-1' />
       <MenuItem
-        label={_('Group by...')}
+        label={_('Group by')}
         detailsOpen={settings.libraryGroupByExpanded}
         onDetailsToggle={(open) => saveSysSettings(envConfig, 'libraryGroupByExpanded', open)}
         buttonClass='py-1!'
@@ -325,33 +372,109 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
         </ul>
       </MenuItem>
 
-      {/* Sort By - Unified Priority List */}
+      {/* Sort - Unified Option A layout */}
       <hr aria-hidden='true' className='border-base-200 my-1' />
       <MenuItem
-        label={_('Sort by...')}
+        label={_('Sort')}
         detailsOpen={settings.librarySortByExpanded}
         onDetailsToggle={(open) => saveSysSettings(envConfig, 'librarySortByExpanded', open)}
         buttonClass='py-1!'
       >
         <div className='ms-0 flex flex-col ps-0 before:hidden'>
-          <MenuItem
-            label={_(BOOKSHELF_SORT_LABELS[LibrarySortByType.Custom])}
-            buttonClass='min-h-8 py-1!'
-            toggled={sortBy === LibrarySortByType.Custom}
-            onClick={handleToggleCustom}
-          />
+          <div className='flex items-center justify-between gap-1 px-1'>
+            <button
+              type='button'
+              onClick={(e) => {
+                e.stopPropagation();
+                latestPriorityOrderRef.current = draftPriorityOrder;
+                void enqueueSortCommit(() => commitSortOrder(draftPriorityOrder));
+              }}
+              className='text-primary hover:bg-primary/10 flex min-h-8 items-center rounded-md px-2 py-1 text-xs font-semibold transition-colors'
+            >
+              {_('Reorganize')}
+            </button>
+            <button
+              type='button'
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowSortOptionsPicker((prev) => !prev);
+              }}
+              aria-label={_('Criteria')}
+              title={_('Criteria')}
+              className={`shrink-0 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                showSortOptionsPicker
+                  ? 'bg-primary/15 text-primary'
+                  : 'text-base-content/70 hover:bg-base-200 hover:text-base-content'
+              }`}
+            >
+              {_('Criteria')} {showSortOptionsPicker ? '▴' : '▾'}
+            </button>
+          </div>
+          {showSortOptionsPicker && (
+            <div className='bg-base-200/40 mx-1 my-1.5 rounded-lg p-2'>
+              <div className='grid grid-cols-2 gap-1'>
+                {METADATA_SORT_BY_ORDER.map((key) => {
+                  const isTitle = key === LibrarySortByType.Title;
+                  const checked = visibleSortCriteria.has(key);
+                  return (
+                    <label
+                      key={key}
+                      onClick={(e) => e.stopPropagation()}
+                      className={`flex items-center gap-1.5 rounded px-1.5 py-1 text-xs ${
+                        isTitle ? 'cursor-default opacity-65' : 'hover:bg-base-200 cursor-pointer'
+                      }`}
+                    >
+                      <input
+                        type='checkbox'
+                        className='checkbox checkbox-xs'
+                        checked={checked}
+                        disabled={isTitle}
+                        onChange={() => void toggleVisibleCriterion(key)}
+                      />
+                      <span className='truncate'>{sortLabels[key]}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <button
+                type='button'
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void saveSysSettings(envConfig, 'libraryVisibleSortCriteria', undefined);
+                }}
+                className='text-base-content/60 hover:text-base-content mt-1.5 px-1 text-[11px] underline'
+              >
+                {_('Reset to Default')}
+              </button>
+            </div>
+          )}
           <hr aria-hidden='true' className='border-base-200 my-1' />
           <SortPriorityList
-            items={latestPriorityOrderRef.current}
+            items={displayedPriorityOrder}
             labels={sortLabels}
-            dimmed={sortBy === LibrarySortByType.Custom}
+            dimmed={false}
             autoLabel={_('Auto')}
             autoKeys={autoSortKeys}
-            onReorder={handleReorder}
+            onReorder={handleReorderVisible}
             onToggleDirection={handleToggleCriterionDirection}
           />
         </div>
       </MenuItem>
+
+      {/* Group average progress toggle */}
+      <hr aria-hidden='true' className='border-base-200 my-1' />
+      <MenuItem
+        label={_('Show group average progress (%)')}
+        buttonClass='min-h-8 py-1!'
+        toggled={settings.libraryShowGroupProgress !== false}
+        onClick={() =>
+          saveSysSettings(
+            envConfig,
+            'libraryShowGroupProgress',
+            settings.libraryShowGroupProgress === false,
+          )
+        }
+      />
     </Menu>
   );
 };

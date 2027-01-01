@@ -8,6 +8,7 @@ import {
   MdClose,
   MdCollectionsBookmark,
   MdDeleteOutline,
+  MdFolderCopy,
   MdEdit,
   MdFormatQuote,
   MdHeadphones,
@@ -879,6 +880,20 @@ const BookshelfSidebar: React.FC<BookshelfSidebarProps> = ({
             >
               <MdEdit aria-hidden='true' className='h-4 w-4 shrink-0' />
               <span>{_('Rename')}</span>
+            </button>
+            <button
+              type='button'
+              role='menuitem'
+              className='hover:bg-base-200 flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-start text-sm'
+              onClick={() => {
+                const shelf = contextMenu.shelf;
+                setContextMenu(null);
+                if (mobileOpen) onCloseMobile();
+                eventDispatcher.dispatch('show-watched-folders', { shelfId: shelf.id });
+              }}
+            >
+              <MdFolderCopy aria-hidden='true' className='h-4 w-4 shrink-0' />
+              <span>{_('Watched Folders')}</span>
             </button>
             <button
               type='button'
