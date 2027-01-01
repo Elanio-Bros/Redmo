@@ -41,6 +41,7 @@ const MobileFooterBar: React.FC<FooterBarChildProps> = ({
   return (
     <>
       <ColorPanel
+        bookKey={bookKey}
         actionTab={actionTab}
         bottomOffset={bottomOffset}
         forceMobileLayout={forceMobileLayout}
