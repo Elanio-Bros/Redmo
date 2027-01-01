@@ -3931,5 +3931,6 @@
   "Deleting...": "Excluindo...",
   "Include previously removed files": "Incluir arquivos removidos anteriormente",
   "Re-import files from this folder that were previously deleted from the library.": "Reimporta arquivos desta pasta que foram excluídos anteriormente da biblioteca.",
-  "Restored {{count}} removed title(s)": "{{count}} título(s) removido(s) restaurado(s)"
+  "Restored {{count}} removed title(s)": "{{count}} título(s) removido(s) restaurado(s)",
+  "Storage permission is required to open this book. Grant All Files Access and try again.": "A permissão de armazenamento é necessária para abrir este título. Ative o Acesso a todos os ficheiros e tente novamente."
 }

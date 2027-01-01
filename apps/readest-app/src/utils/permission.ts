@@ -14,12 +14,15 @@ export const isStoragePermissionError = (error: unknown): boolean => {
   return /os error 13|permission denied|eacces/i.test(message);
 };
 
+export const hasStoragePermission = async (): Promise<boolean> => {
+  const permission = await invoke<Permissions>('plugin:native-bridge|checkPermissions');
+  return permission.manageStorage === 'granted';
+};
+
 export const requestStoragePermission = async (): Promise<boolean> => {
-  let permission = await invoke<Permissions>('plugin:native-bridge|checkPermissions');
-  if (permission.manageStorage !== 'granted') {
-    permission = await invoke<Permissions>(
-      'plugin:native-bridge|request_manage_storage_permission',
-    );
-  }
+  if (await hasStoragePermission()) return true;
+  const permission = await invoke<Permissions>(
+    'plugin:native-bridge|request_manage_storage_permission',
+  );
   return permission.manageStorage === 'granted';
 };

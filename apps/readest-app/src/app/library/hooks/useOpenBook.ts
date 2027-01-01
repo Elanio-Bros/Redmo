@@ -8,6 +8,7 @@ import { hasFileSyncMirror, useMakeBookAvailable } from '@/hooks/useMakeBookAvai
 import { eventDispatcher } from '@/utils/event';
 import { navigateToReader, openReaderTab, showReaderWindow } from '@/utils/nav';
 import { isAbsEbook, isAudiobook } from '@/utils/audiobook';
+import { hasStoragePermission, requestStoragePermission } from '@/utils/permission';
 
 interface UseOpenBookOptions {
   setLoading: Dispatch<SetStateAction<boolean>>;
@@ -88,14 +89,45 @@ export const useOpenBook = ({ setLoading, handleBookDownload }: UseOpenBookOptio
             if (internalSize != null && internalSize > 0) {
               book.filePath = undefined;
             } else {
-              eventDispatcher.dispatch('toast', {
-                message: _(
-                  'Book file no longer exists. Confirm deletion to remove it from the library.',
-                ),
-                type: 'info',
-              });
-              eventDispatcher.dispatch('delete-books', { ids: [book.hash] });
-              return false;
+              // On Android, a newly installed app (or new package ID) lacks All
+              // Files Access until granted; never prompt deletion when the
+              // permission itself is missing.
+              if (appService?.isAndroidApp) {
+                const granted =
+                  (await hasStoragePermission().catch(() => true)) ||
+                  (await requestStoragePermission().catch(() => false));
+                if (!granted) {
+                  eventDispatcher.dispatch('toast', {
+                    message: _(
+                      'Storage permission is required to open this book. Grant All Files Access and try again.',
+                    ),
+                    type: 'warning',
+                  });
+                  return false;
+                }
+                const retryAvailable = await appService.isBookAvailable(book);
+                if (retryAvailable) {
+                  // Permission was just granted and the file is readable now.
+                } else {
+                  eventDispatcher.dispatch('toast', {
+                    message: _(
+                      'Book file no longer exists. Confirm deletion to remove it from the library.',
+                    ),
+                    type: 'info',
+                  });
+                  eventDispatcher.dispatch('delete-books', { ids: [book.hash] });
+                  return false;
+                }
+              } else {
+                eventDispatcher.dispatch('toast', {
+                  message: _(
+                    'Book file no longer exists. Confirm deletion to remove it from the library.',
+                  ),
+                  type: 'info',
+                });
+                eventDispatcher.dispatch('delete-books', { ids: [book.hash] });
+                return false;
+              }
             }
           }
         }

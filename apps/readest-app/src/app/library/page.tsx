@@ -106,7 +106,7 @@ import { lockScreenOrientation, selectDirectory, showFilePicker } from '@/utils/
 import { isLaunching, notifyLaunchReady } from '@/utils/launchReady';
 import { useAppShellVisible } from '@/context/AppShellContext';
 import { useAndroidPickedBooks } from '@/hooks/useAndroidFilePicker';
-import { requestStoragePermission } from '@/utils/permission';
+import { hasStoragePermission, requestStoragePermission } from '@/utils/permission';
 import { SUPPORTED_BOOK_EXTS } from '@/services/constants';
 import {
   tauriHandleClose,
@@ -419,6 +419,24 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       setActiveTab(urlTab === 'notes' ? 'notes' : 'books');
     }
   }, [searchParams]);
+
+  // Prompt Android All Files Access once on first launch so in-place books
+  // and restored backups can be read without waiting for an import action.
+  useEffect(() => {
+    if (!appService?.isAndroidApp || typeof window === 'undefined') return;
+    const STORAGE_PROMPT_KEY = 'redmo-storage-permission-checked';
+    if (window.localStorage.getItem(STORAGE_PROMPT_KEY)) return;
+    window.localStorage.setItem(STORAGE_PROMPT_KEY, '1');
+    void (async () => {
+      try {
+        if (!(await hasStoragePermission())) {
+          await requestStoragePermission();
+        }
+      } catch (err) {
+        console.warn('Failed to check/request Android storage permission on startup:', err);
+      }
+    })();
+  }, [appService]);
 
   const handleToggleMobileSidebarPin = useCallback(() => {
     setMobileSidebarPinned((prev) => {
