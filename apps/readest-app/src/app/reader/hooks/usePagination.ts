@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useEnv } from '@/context/EnvContext';
 import { FoliateView } from '@/types/view';
-import { isComicFormat, ViewSettings } from '@/types/book';
+import { ViewSettings } from '@/types/book';
 import { useReaderStore } from '@/store/readerStore';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { useDeviceControlStore } from '@/store/deviceStore';
@@ -21,7 +21,7 @@ import { isPageOverflowing, panelRenderers } from '../utils/pageOverflow';
 import { isTurnTaken } from '../utils/readerTurn';
 import { isDragPastPanEdge } from '../utils/turnGestureArena';
 import { resolveTapZoneAction, type TapZoneAction } from '@/utils/tapZones';
-import { wasRecentAnnotationTap } from '../utils/iframeEventHandlers';
+import { getImageViewerGesture, wasRecentAnnotationTap } from '../utils/iframeEventHandlers';
 import { hasReaderControlsOverlay, subscribeReaderOverlays } from '../utils/readerOverlay';
 import { useTouchInterceptor } from './useTouchInterceptor';
 
@@ -542,8 +542,12 @@ export const usePagination = (
                   !viewSettings.vertical &&
                   !!viewRef.current &&
                   isPageOverflowing(viewRef.current.renderer);
-                const isComic = isComicFormat(bookData.docFormat ?? bookData.book?.format);
-                if (msg.data.media && msg.source === window && !titleHidden && !isComic) {
+                if (
+                  msg.data.media &&
+                  msg.source === window &&
+                  !titleHidden &&
+                  getImageViewerGesture(bookKey) !== 'off'
+                ) {
                   window.postMessage(
                     { type: 'iframe-open-media', bookKey, ...msg.data.media },
                     '*',

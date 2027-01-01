@@ -80,10 +80,10 @@ impl ClipOptions {
     fn window_title(&self) -> &str {
         self.window_title
             .as_deref()
-            .unwrap_or("Saving to your Readest library…")
+            .unwrap_or("Saving to your Redmo library…")
     }
     fn overlay_title(&self) -> &str {
-        self.overlay_title.as_deref().unwrap_or("Saving to Readest")
+        self.overlay_title.as_deref().unwrap_or("Saving to Redmo")
     }
     fn loading_status(&self) -> &str {
         self.loading_status.as_deref().unwrap_or("Loading article…")

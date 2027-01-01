@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Redmo",
-  "mainBinaryName": "readest",
+  "mainBinaryName": "redmo",
   "identifier": "org.redmo.app",
   "version": "../package.json",
   "build": {
@@ -32,6 +32,7 @@
             "$APPDATA/**/*",
             "$APPCACHE/**/*",
             "$TEMP/**/*",
+            "**/Redmo/**/*",
             "**/Readest/**/*",
             "/private/var/mobile/Containers/Data/Application/**/*"
           ],

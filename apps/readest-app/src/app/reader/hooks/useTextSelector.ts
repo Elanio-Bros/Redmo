@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { BookNote, isComicFormat } from '@/types/book';
+import { BookNote } from '@/types/book';
 import { Insets } from '@/types/misc';
 import { Renderer } from '@/types/view';
 import { useEnv } from '@/context/EnvContext';
@@ -923,8 +923,7 @@ export const useTextSelector = (
     const media = isTouch ? detectMediaTarget(event.target as HTMLElement) : null;
     // A table held while text is selected is left to the selection.
     const selecting = media?.elementType === 'table' && doc.getSelection()?.isCollapsed === false;
-    const isComic = isComicFormat(bookData?.docFormat ?? bookData?.book?.format);
-    if (media && !selecting && !isComic && getImageViewerGesture(bookKey) === 'longPress') {
+    if (media && !selecting && getImageViewerGesture(bookKey) === 'longPress') {
       setImageHoldClick(bookKey, event.target);
       window.postMessage({ type: 'iframe-open-media', bookKey, ...media }, '*');
       return true;

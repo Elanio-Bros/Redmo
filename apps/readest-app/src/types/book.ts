@@ -54,7 +54,7 @@ export interface ParagraphModeConfig {
   enabled: boolean;
 }
 
-export type ImageViewerGesture = 'tap' | 'longPress';
+export type ImageViewerGesture = 'off' | 'tap' | 'longPress';
 
 export const COMIC_FORMATS: ReadonlySet<BookFormat> = new Set(['CBZ', 'CBR', 'CB7', 'CBT']);
 

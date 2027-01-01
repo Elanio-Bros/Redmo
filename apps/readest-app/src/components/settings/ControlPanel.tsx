@@ -782,6 +782,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
               onChange={handleSelectImageViewerGesture}
               ariaLabel={_('Open Images')}
               options={[
+                { value: 'off', label: _('Off') },
                 { value: 'tap', label: appService?.isMobileApp ? _('Tap') : _('Click') },
                 { value: 'longPress', label: _('Long Press') },
               ]}

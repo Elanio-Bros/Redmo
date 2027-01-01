@@ -43,12 +43,12 @@ export const setImageViewerGesture = (bookKey: string, gesture: ImageViewerGestu
 export const getImageViewerGesture = (bookKey: string) =>
   imageViewerGestures.get(bookKey) ?? 'longPress';
 
-// Images open on a long press by default across all formats so casual taps
-// stay page turns / toolbar toggles unless the user opts into single-tap.
+// Fixed-layout books (PDF/comics) default to 'off' so pages stay free for
+// native pan/zoom (CDisplayEx style); reflowable books default to 'longPress'.
 export const resolveImageViewerGesture = (
   viewSettings: Pick<ViewSettings, 'imageViewerGesture'>,
-  _isFixedLayout: boolean,
-): ImageViewerGesture => viewSettings.imageViewerGesture ?? 'longPress';
+  isFixedLayout: boolean,
+): ImageViewerGesture => viewSettings.imageViewerGesture ?? (isFixedLayout ? 'off' : 'longPress');
 
 // Tracks recent taps on highlights/notes (including PDF annotation layers) so
 // they always take priority over tap-zone page turns and toolbar toggles.
@@ -783,10 +783,14 @@ export const handleClick = (
     // popup/navigation behavior. Fixed-layout pages (comics/manga) keep
     // tap-to-turn, so their media rides along on the single click like media
     // filling a reflowable page, and a linked image there stays a link.
-    // ImageViewer only opens for text books containing images; comic-only files
-    // stay completely free for reading, zooming, and panning (CDisplayEx style).
+    // ImageViewer obeys the per-book `imageViewerGesture` setting in ControlPanel
+    // ('off' by default for fixed-layout PDF/comics, 'longPress' for text books).
+    const imageGesture = getImageViewerGesture(bookKey);
     const target =
-      !isComicBook && !footnote && !opensNote(element) && !(isFixedLayout && element?.closest('a'))
+      imageGesture !== 'off' &&
+      !footnote &&
+      !opensNote(element) &&
+      !(isFixedLayout && element?.closest('a'))
         ? detectMediaTarget(element)
         : null;
     // A book whose images and tables open on a long press taps through them
