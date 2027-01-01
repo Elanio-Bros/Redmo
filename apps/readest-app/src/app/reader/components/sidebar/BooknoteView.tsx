@@ -30,6 +30,7 @@ import {
   BookNoteType,
   HighlightColor,
   HighlightStyle,
+  isComicFormat,
 } from '@/types/book';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
@@ -73,9 +74,7 @@ const BooknoteView: React.FC<{
     useSidebarStore();
   const config = useBookConfig(bookKey)!;
   const bookData = useBookDataStore((s) => s.getBookData(bookKey));
-  const isComicBook = Boolean(
-    bookData?.book?.format && ['CBZ', 'CBR', 'CB7', 'CBT'].includes(bookData.book.format),
-  );
+  const isComicBook = isComicFormat(bookData?.docFormat ?? bookData?.book?.format);
   const progress = useBookProgress(bookKey);
   const allNotes = config.booknotes ?? [];
 

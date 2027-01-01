@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useEnv } from '@/context/EnvContext';
 import { FoliateView } from '@/types/view';
-import { ViewSettings } from '@/types/book';
+import { isComicFormat, ViewSettings } from '@/types/book';
 import { useReaderStore } from '@/store/readerStore';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { useDeviceControlStore } from '@/store/deviceStore';
@@ -542,7 +542,8 @@ export const usePagination = (
                   !viewSettings.vertical &&
                   !!viewRef.current &&
                   isPageOverflowing(viewRef.current.renderer);
-                if (msg.data.media && msg.source === window && !titleHidden) {
+                const isComic = isComicFormat(bookData.docFormat ?? bookData.book?.format);
+                if (msg.data.media && msg.source === window && !titleHidden && !isComic) {
                   window.postMessage(
                     { type: 'iframe-open-media', bookKey, ...msg.data.media },
                     '*',

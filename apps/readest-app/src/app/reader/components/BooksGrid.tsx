@@ -40,6 +40,7 @@ import FoliateViewer from './FoliateViewer';
 import PinnedImage, { type PinnedImageData } from './PinnedImage';
 import SectionInfo from './SectionInfo';
 import HeaderBar from './HeaderBar';
+import { ComicPageNoteBadge } from './ComicPageNoteButton';
 import FooterBar from './footerbar/FooterBar';
 import { getFooterBarPosition } from './footerbar/position';
 import ProgressBar from './ProgressBar';
@@ -177,6 +178,7 @@ const BookCellInner: React.FC<BookCellProps> = ({
   // against their neighbour. Off the Duo the cell's insets are used as they are.
   const isIPhoneDuo = useThemeStore((s) => s.isIPhoneDuo);
   const duoFold = useThemeStore((s) => s.duoFold);
+  const isDarkMode = useThemeStore((s) => s.isDarkMode);
   const duoPose = useDuoPose();
   const isFixedLayout = !!getBookData(bookKey)?.isFixedLayout;
   const pageWidth = windowWidth - cellInsets.left - cellInsets.right;
@@ -326,7 +328,9 @@ const BookCellInner: React.FC<BookCellProps> = ({
         ref={slideRef}
         className='bg-base-100 absolute inset-0'
         style={
-          isComicFormat(bookData?.book?.format) && viewSettings.comicPureBlackBackground !== false
+          isComicFormat(bookData?.docFormat ?? bookData?.book?.format) &&
+          isDarkMode &&
+          viewSettings.comicPureBlackBackground !== false
             ? { backgroundColor: '#000000' }
             : undefined
         }
@@ -347,6 +351,7 @@ const BookCellInner: React.FC<BookCellProps> = ({
           contentInsets={contentInsets}
           onPinImage={setPinnedImage}
         />
+        <ComicPageNoteBadge bookKey={bookKey} />
         {viewSettings.vertical && viewSettings.scrolled && (
           <>
             {(showFooter || viewSettings.doubleBorder) && (

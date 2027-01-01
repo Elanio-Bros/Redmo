@@ -259,11 +259,17 @@ const consumeSuppressedDomClick = (bookKey: string, event: MouseEvent, now: numb
 
 // Runs before Foliate's bubble-phase link handler, so a held linked image can
 // open the viewer without also following its link.
-export const handleClickCapture = (bookKey: string, event: MouseEvent, isFixedLayout = false) => {
+export const handleClickCapture = (
+  bookKey: string,
+  event: MouseEvent,
+  isFixedLayout = false,
+  isComicBook = false,
+) => {
   if (consumeSuppressedDomClick(bookKey, event, Date.now())) return;
   const element = event.target as HTMLElement | null;
   if (
     isFixedLayout ||
+    isComicBook ||
     isMouseDown ||
     longHoldTimeout ||
     getImageViewerGesture(bookKey) !== 'longPress' ||
@@ -710,16 +716,10 @@ export const handleClick = (
 
   if (!doubleClickDisabled.current && now - lastClickTime < DOUBLE_CLICK_INTERVAL_THRESHOLD_MS) {
     lastClickTime = now;
-    // A comic page is one full-bleed image with no text on it, so the
-    // double-click that starts a word selection everywhere else is free to do
-    // what a single tap does in a reflowable book: open the page in the image
-    // viewer, the only surface that can zoom past page-fit and save/share the
-    // image. Single tap cannot be used here - in fixed layout it is the
-    // page-turn / toolbar gesture.
-    const comicPage = isComicBook ? detectMediaTarget(event.target as HTMLElement | null) : null;
-    if (comicPage?.elementType === 'image') {
-      if (closePanel((event.target as Node).ownerDocument!)) return;
-      window.postMessage({ type: 'iframe-open-media', bookKey, ...comicPage }, '*');
+    // Comic-only books stay free like CDisplayEx: do not open ImageViewer on
+    // double-click. Close any open panel zoom overlay first; otherwise let
+    // `iframe-double-click` toggle 100% <-> 200% page zoom in usePagination.
+    if (isComicBook && closePanel((event.target as Node).ownerDocument!)) {
       return;
     }
     // In scroll mode several sections are on screen, each in its own iframe;
@@ -783,8 +783,10 @@ export const handleClick = (
     // popup/navigation behavior. Fixed-layout pages (comics/manga) keep
     // tap-to-turn, so their media rides along on the single click like media
     // filling a reflowable page, and a linked image there stays a link.
+    // ImageViewer only opens for text books containing images; comic-only files
+    // stay completely free for reading, zooming, and panning (CDisplayEx style).
     const target =
-      !footnote && !opensNote(element) && !(isFixedLayout && element?.closest('a'))
+      !isComicBook && !footnote && !opensNote(element) && !(isFixedLayout && element?.closest('a'))
         ? detectMediaTarget(element)
         : null;
     // A book whose images and tables open on a long press taps through them

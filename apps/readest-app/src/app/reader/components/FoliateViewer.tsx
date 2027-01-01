@@ -855,7 +855,13 @@ const FoliateViewer: React.FC<{
         detail.doc.addEventListener('auxclick', handleAuxclick.bind(null, bookKey));
         detail.doc.addEventListener(
           'click',
-          (event: MouseEvent) => handleClickCapture(bookKey, event, !!bookData?.isFixedLayout),
+          (event: MouseEvent) =>
+            handleClickCapture(
+              bookKey,
+              event,
+              !!bookData?.isFixedLayout,
+              isComicFormat(bookData?.docFormat ?? bookData?.book?.format),
+            ),
           { capture: true },
         );
         detail.doc.addEventListener(
@@ -865,7 +871,7 @@ const FoliateViewer: React.FC<{
             bookKey,
             doubleClickDisabled,
             !!bookData?.isFixedLayout,
-            isComicFormat(bookData?.book?.format),
+            isComicFormat(bookData?.docFormat ?? bookData?.book?.format),
           ),
         );
         detail.doc.addEventListener('wheel', handleWheel.bind(null, bookKey));

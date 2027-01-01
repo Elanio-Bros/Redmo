@@ -62,7 +62,7 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
 
   if (!viewSettings) return null;
 
-  const isComic = isComicFormat(bookData?.book?.format);
+  const isComic = isComicFormat(bookData?.docFormat ?? bookData?.book?.format);
   const isPdf = bookData?.book?.format === 'PDF';
   const trimKey = isPdf ? 'trimPDFMargins' : 'trimComicMargins';
 
@@ -108,6 +108,8 @@ export const ComicLayoutPanel: React.FC<ComicLayoutPanelProps> = ({
       view.renderer.setAttribute('flow', nextScrolled ? 'scrolled' : 'paginated');
       if (nextScrolled) {
         view.renderer.setAttribute('scroll-direction', 'vertical');
+      } else {
+        view.renderer.removeAttribute('scroll-direction');
       }
       if (nextWebtoon) {
         view.renderer.setAttribute('scale-factor', 100);
