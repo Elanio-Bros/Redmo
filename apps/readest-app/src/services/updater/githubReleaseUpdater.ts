@@ -173,21 +173,37 @@ export const parseGitHubReleaseNotes = (body?: string): string[] => {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-// Buffer so the normal CI build+upload duration does not flag the freshly
-// built binary as an older build of its own release.
-const REPUBLISHED_ASSET_GRACE_MS = 10 * 60 * 1000;
+// Buffer so the normal CI build+upload duration does not flag a freshly built
+// binary when only timestamp metadata is available (no build SHA embedded).
+const REPUBLISHED_ASSET_GRACE_MS = 2 * 60 * 60 * 1000;
 const HEX_SHA_RE = /^[0-9a-f]{7,40}$/i;
+
+export const shasMatch = (a?: string, b?: string): boolean => {
+  const sa = a?.trim().toLowerCase();
+  const sb = b?.trim().toLowerCase();
+  if (!sa || !sb || !HEX_SHA_RE.test(sa) || !HEX_SHA_RE.test(sb)) return false;
+  return sa.startsWith(sb) || sb.startsWith(sa);
+};
 
 export const isSameVersionRepublishedBuild = (
   release: Pick<GitHubReleasePayload, 'target_commitish'>,
   asset: Pick<GitHubReleaseAsset, 'updated_at'>,
-  params: { currentBuildSha?: string; currentBuildTime?: string },
+  params: { currentBuildSha?: string; currentBuildTime?: string; resolvedTagSha?: string },
 ): boolean => {
   const localSha = params.currentBuildSha?.trim().toLowerCase();
-  const remoteRef = release.target_commitish?.trim().toLowerCase();
-  if (localSha && remoteRef && HEX_SHA_RE.test(localSha) && HEX_SHA_RE.test(remoteRef)) {
-    const matches = remoteRef.startsWith(localSha) || localSha.startsWith(remoteRef);
-    return !matches;
+  if (localSha && HEX_SHA_RE.test(localSha)) {
+    const remoteSha =
+      (params.resolvedTagSha && HEX_SHA_RE.test(params.resolvedTagSha.trim())
+        ? params.resolvedTagSha
+        : undefined) ??
+      (release.target_commitish && HEX_SHA_RE.test(release.target_commitish.trim())
+        ? release.target_commitish
+        : undefined);
+    // When we know our own build SHA, only trigger on a confirmed SHA mismatch.
+    // Never fall back to asset.updated_at because CI builds take >10 minutes
+    // and would otherwise flag the freshly built binary as an update to itself.
+    if (!remoteSha) return false;
+    return !shasMatch(localSha, remoteSha);
   }
 
   const localTime = params.currentBuildTime ? Date.parse(params.currentBuildTime) : NaN;
@@ -197,6 +213,29 @@ export const isSameVersionRepublishedBuild = (
   }
 
   return false;
+};
+
+const fetchTagCommitSha = async (
+  fetchFn: FetchLike,
+  repo: string,
+  tagName: string,
+): Promise<string | undefined> => {
+  try {
+    const url = `https://api.github.com/repos/${repo}/commits/${encodeURIComponent(tagName)}`;
+    const res = await fetchFn(url, {
+      headers: {
+        Accept: 'application/vnd.github.sha',
+        'User-Agent': FORK_BRANDING.opdsUserAgent,
+      },
+    });
+    if (!res.ok) return undefined;
+    const text = (await res.text()).trim();
+    if (HEX_SHA_RE.test(text)) return text;
+    const parsed = JSON.parse(text) as { sha?: string };
+    return parsed?.sha && HEX_SHA_RE.test(parsed.sha.trim()) ? parsed.sha.trim() : undefined;
+  } catch {
+    return undefined;
+  }
 };
 
 export const checkGitHubReleaseUpdate = async (params: {
@@ -253,7 +292,17 @@ export const checkGitHubReleaseUpdate = async (params: {
 
   let isRepublishedBuild = false;
   if (!isNewerVersion) {
-    isRepublishedBuild = isSameVersionRepublishedBuild(release, picked.asset, params);
+    let resolvedTagSha: string | undefined;
+    const localSha = params.currentBuildSha?.trim();
+    const hasInlineSha =
+      !!release.target_commitish && HEX_SHA_RE.test(release.target_commitish.trim());
+    if (localSha && HEX_SHA_RE.test(localSha) && !hasInlineSha) {
+      resolvedTagSha = await fetchTagCommitSha(fetchFn, repo, release.tag_name);
+    }
+    isRepublishedBuild = isSameVersionRepublishedBuild(release, picked.asset, {
+      ...params,
+      resolvedTagSha,
+    });
     if (!isRepublishedBuild) return null;
   }
 

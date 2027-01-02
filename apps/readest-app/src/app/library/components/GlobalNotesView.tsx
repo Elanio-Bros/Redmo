@@ -8,18 +8,22 @@ import { Virtuoso } from 'react-virtuoso';
 import {
   MdArrowBack,
   MdCheck,
+  MdCheckBox,
+  MdCheckBoxOutlineBlank,
   MdChevronRight,
   MdClose,
   MdCollectionsBookmark,
   MdContentCopy,
+  MdDeleteOutline,
   MdDownload,
   MdFormatQuote,
   MdMenuBook,
   MdOpenInNew,
   MdSearch,
+  MdSelectAll,
 } from 'react-icons/md';
 
-import type { Book } from '@/types/book';
+import { DEFAULT_HIGHLIGHT_COLORS, type Book, type HighlightColor } from '@/types/book';
 import type { SystemSettings } from '@/types/settings';
 import type { AppService } from '@/types/system';
 import { useEnv } from '@/context/EnvContext';
@@ -45,11 +49,13 @@ import {
   type GlobalNoteFacets,
   type IndexedBookNote,
   queryGlobalNotes,
+  upsertBookNotesIndex,
   withNotesIndexDb,
 } from '@/services/database/notesIndex';
 import {
   getHighlightColorHex,
   getHighlightColorLabel,
+  isDefaultHighlightColor,
 } from '@/app/reader/utils/annotatorUtil';
 
 export interface GlobalNotesViewProps {
@@ -217,7 +223,11 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
   const [selectedStyles, setSelectedStyles] = useState<string[]>([]);
   const [kindFilter, setKindFilter] = useState<'all' | 'notes'>('all');
   const [noteSortOrder, setNoteSortOrder] = useState<'recent' | 'book'>('recent');
+  const [bookSortOrder, setBookSortOrder] = useState<'recent' | 'title'>('recent');
   const [selectedBookHash, setSelectedBookHash] = useState<string>('');
+  const [selectedNoteIds, setSelectedNoteIds] = useState<Set<string> | null>(null);
+  const [confirmDeleteSelected, setConfirmDeleteSelected] = useState(false);
+  const selectingNotes = selectedNoteIds !== null;
   const [copiedNoteKey, setCopiedNoteKey] = useState<string | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -279,11 +289,23 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     return map;
   }, [deferredBooks, settings.bookshelves, settings.libraryRecentShelfEnabled, _]);
 
-  // Escape / Android Back exits the selected book back to the list of annotated documents
+  // Escape / Android Back exits selection or returns to the list of annotated documents
   useKeyDownActions({
-    onCancel: () => setSelectedBookHash(''),
-    enabled: !!selectedBookHash,
+    onCancel: () => {
+      if (selectingNotes) {
+        setSelectedNoteIds(null);
+        setConfirmDeleteSelected(false);
+      } else {
+        setSelectedBookHash('');
+      }
+    },
+    enabled: !!selectedBookHash || selectingNotes,
   });
+
+  useEffect(() => {
+    setSelectedNoteIds(null);
+    setConfirmDeleteSelected(false);
+  }, [selectedBookHash]);
 
   // Debounce search query
   useEffect(() => {
@@ -462,8 +484,14 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
         entry.latestUpdatedAt = note.updatedAt;
       }
     }
-    return Array.from(byBook.values()).sort((a, b) => b.latestUpdatedAt - a.latestUpdatedAt);
-  }, [notes, selectedBookHash]);
+    const list = Array.from(byBook.values());
+    if (bookSortOrder === 'title') {
+      return list.sort((a, b) =>
+        (a.bookTitle || '').localeCompare(b.bookTitle || '', undefined, { sensitivity: 'base' }),
+      );
+    }
+    return list.sort((a, b) => b.latestUpdatedAt - a.latestUpdatedAt);
+  }, [notes, selectedBookHash, bookSortOrder]);
 
   // Selected document metadata for the detail header
   const selectedBookMeta = useMemo(() => {
@@ -490,6 +518,77 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
     }
     return copy;
   }, [notes, selectedBookHash, noteSortOrder]);
+
+  const toggleNoteSelection = useCallback((noteId: string) => {
+    setConfirmDeleteSelected(false);
+    setSelectedNoteIds((prev) => {
+      if (!prev) return null;
+      const next = new Set(prev);
+      if (!next.delete(noteId)) next.add(noteId);
+      return next;
+    });
+  }, []);
+
+  const colorOptions = useMemo<HighlightColor[]>(() => {
+    const custom = Object.keys(settings.globalReadSettings?.customHighlightColors ?? {});
+    const merged: string[] = [...DEFAULT_HIGHLIGHT_COLORS];
+    for (const c of custom) {
+      if (!merged.some((m) => m.toLowerCase() === c.toLowerCase())) merged.push(c);
+    }
+    return merged as HighlightColor[];
+  }, [settings.globalReadSettings?.customHighlightColors]);
+
+  const handleRecolorSelected = useCallback(
+    async (color: HighlightColor) => {
+      if (!appService || !selectedBookHash || !selectedNoteIds || selectedNoteIds.size === 0) return;
+      const book = booksByHash.get(selectedBookHash);
+      if (!book) return;
+      try {
+        const config = await appService.loadBookConfig(book, settings);
+        const now = Date.now();
+        const nextNotes = (config.booknotes ?? []).map((n) =>
+          selectedNoteIds.has(n.id) ? { ...n, color, updatedAt: now } : n,
+        );
+        const updatedConfig = { ...config, booknotes: nextNotes };
+        await appService.saveBookConfig(book, updatedConfig, settings);
+        await withNotesIndexDb(appService, (db) => upsertBookNotesIndex(db, book, nextNotes));
+        setSelectedNoteIds(null);
+        setRefreshTick((t) => t + 1);
+      } catch (err) {
+        console.error('Failed to recolor selected notes:', err);
+        eventDispatcher.dispatch('toast', {
+          type: 'error',
+          message: _('Failed to update notes'),
+        });
+      }
+    },
+    [appService, selectedBookHash, selectedNoteIds, booksByHash, settings, _],
+  );
+
+  const handleDeleteSelected = useCallback(async () => {
+    if (!appService || !selectedBookHash || !selectedNoteIds || selectedNoteIds.size === 0) return;
+    const book = booksByHash.get(selectedBookHash);
+    if (!book) return;
+    try {
+      const config = await appService.loadBookConfig(book, settings);
+      const now = Date.now();
+      const nextNotes = (config.booknotes ?? []).map((n) =>
+        selectedNoteIds.has(n.id) ? { ...n, deletedAt: now, updatedAt: now } : n,
+      );
+      const updatedConfig = { ...config, booknotes: nextNotes };
+      await appService.saveBookConfig(book, updatedConfig, settings);
+      await withNotesIndexDb(appService, (db) => upsertBookNotesIndex(db, book, nextNotes));
+      setSelectedNoteIds(null);
+      setConfirmDeleteSelected(false);
+      setRefreshTick((t) => t + 1);
+    } catch (err) {
+      console.error('Failed to delete selected notes:', err);
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: _('Failed to delete notes'),
+      });
+    }
+  }, [appService, selectedBookHash, selectedNoteIds, booksByHash, settings, _]);
 
   const handleCopyNote = useCallback(
     async (note: IndexedBookNote) => {
@@ -641,6 +740,17 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
           </span>
           {sortedNotes.length > 0 && (
             <div className='flex shrink-0 items-center gap-1.5'>
+              {!selectingNotes && (
+                <button
+                  type='button'
+                  onClick={() => setSelectedNoteIds(new Set())}
+                  aria-label={_('Select')}
+                  className='btn btn-ghost btn-sm eink-bordered h-9 min-h-9 gap-1.5 rounded-lg px-2.5 text-xs font-medium'
+                >
+                  <MdCheckBoxOutlineBlank aria-hidden='true' className='h-4 w-4' />
+                  <span>{_('Select')}</span>
+                </button>
+              )}
               <button
                 type='button'
                 onClick={() => void handleCopyAllNotes()}
@@ -747,8 +857,8 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
             </button>
           </div>
 
-          {/* Sort toggle (inside selected document): Most recent / Book order */}
-          {selectedBookHash && (
+          {/* Sort toggle: inside book (Most recent / Book order) or book list (Most recent / Title) */}
+          {selectedBookHash ? (
             <div
               role='group'
               aria-label={_('Sort notes')}
@@ -779,6 +889,39 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                 )}
               >
                 {_('Book order')}
+              </button>
+            </div>
+          ) : (
+            <div
+              role='group'
+              aria-label={_('Sort notes')}
+              className='eink-bordered border-base-300/80 bg-base-200/60 eink:bg-base-100 inline-flex rounded-lg border p-0.5'
+            >
+              <button
+                type='button'
+                onClick={() => setBookSortOrder('recent')}
+                aria-pressed={bookSortOrder === 'recent'}
+                className={clsx(
+                  'h-8 rounded-md px-2.5 text-xs font-medium',
+                  bookSortOrder === 'recent'
+                    ? 'bg-base-100 text-base-content btn-contrast shadow-xs'
+                    : 'text-base-content/70 hover:text-base-content',
+                )}
+              >
+                {_('Most recent')}
+              </button>
+              <button
+                type='button'
+                onClick={() => setBookSortOrder('title')}
+                aria-pressed={bookSortOrder === 'title'}
+                className={clsx(
+                  'h-8 rounded-md px-2.5 text-xs font-medium',
+                  bookSortOrder === 'title'
+                    ? 'bg-base-100 text-base-content btn-contrast shadow-xs'
+                    : 'text-base-content/70 hover:text-base-content',
+                )}
+              >
+                {_('Title')}
               </button>
             </div>
           )}
@@ -856,6 +999,86 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
             </button>
           )}
         </div>
+
+        {/* Batch selection bar (inside selected book) */}
+        {selectedBookHash && selectingNotes && (
+          <div className='bg-base-200/70 eink-bordered flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2'>
+            <span className='text-base-content/75 text-xs font-medium tabular-nums'>
+              {_('{{count}} selected', { count: selectedNoteIds.size })}
+            </span>
+            <button
+              type='button'
+              onClick={() => setSelectedNoteIds(new Set(sortedNotes.map((n) => n.noteId)))}
+              className='btn btn-ghost btn-xs h-7 gap-1 px-2 text-xs'
+            >
+              <MdSelectAll aria-hidden='true' className='h-4 w-4' />
+              <span>{_('Select All')}</span>
+            </button>
+            <div className='flex flex-wrap items-center gap-1'>
+              {colorOptions.map((color) => {
+                const label =
+                  getHighlightColorLabel(settings, color) ||
+                  (isDefaultHighlightColor(color) ? _(color) : color);
+                return (
+                  <button
+                    key={color}
+                    type='button'
+                    title={label}
+                    aria-label={label}
+                    disabled={selectedNoteIds.size === 0}
+                    onClick={() => void handleRecolorSelected(color)}
+                    className='btn btn-ghost h-6 min-h-6 w-6 rounded-full p-0'
+                  >
+                    <span
+                      className='h-4 w-4 rounded-full border border-black/15'
+                      style={{ backgroundColor: getHighlightColorHex(settings, color) ?? color }}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+            <div className='ms-auto flex items-center gap-1.5'>
+              {confirmDeleteSelected && selectedNoteIds.size > 0 ? (
+                <>
+                  <button
+                    type='button'
+                    onClick={() => setConfirmDeleteSelected(false)}
+                    className='btn btn-ghost btn-xs h-7 px-2'
+                  >
+                    {_('Cancel')}
+                  </button>
+                  <button
+                    type='button'
+                    onClick={() => void handleDeleteSelected()}
+                    className='btn btn-error btn-xs h-7 px-2'
+                  >
+                    {_('Confirm Delete')}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type='button'
+                  disabled={selectedNoteIds.size === 0}
+                  onClick={() => setConfirmDeleteSelected(true)}
+                  className='btn btn-ghost btn-xs text-error h-7 gap-1 px-2'
+                >
+                  <MdDeleteOutline aria-hidden='true' className='h-4 w-4' />
+                  <span>{_('Delete')}</span>
+                </button>
+              )}
+              <button
+                type='button'
+                onClick={() => {
+                  setSelectedNoteIds(null);
+                  setConfirmDeleteSelected(false);
+                }}
+                className='btn btn-ghost btn-xs h-7 px-2'
+              >
+                {_('Done')}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Indexing Progress Banner */}
         {indexingProgress && (
@@ -1072,17 +1295,33 @@ const GlobalNotesView: React.FC<GlobalNotesViewProps> = ({
                 : '';
               const noteKey = `${note.bookHash}:${note.noteId}`;
               const isCopied = copiedNoteKey === noteKey;
+              const isNoteSelected = Boolean(selectedNoteIds?.has(note.noteId));
 
               return (
                 <div className='px-4 py-1.5'>
                   <article
+                    onClick={selectingNotes ? () => toggleNoteSelection(note.noteId) : undefined}
                     className={clsx(
                       'bg-base-100 border-base-300/70 eink-bordered rounded-xl border p-3.5 shadow-xs',
                       'not-eink:transition-colors hover:border-base-content/25',
+                      selectingNotes && 'cursor-pointer',
+                      isNoteSelected && 'border-primary bg-primary/5',
                     )}
                   >
                     <div className='mb-2 flex items-start justify-between gap-2'>
                       <div className='text-base-content/55 flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-xs'>
+                        {selectingNotes && (
+                          <span className='text-primary shrink-0'>
+                            {isNoteSelected ? (
+                              <MdCheckBox aria-hidden='true' className='h-4 w-4' />
+                            ) : (
+                              <MdCheckBoxOutlineBlank
+                                aria-hidden='true'
+                                className='text-base-content/45 h-4 w-4'
+                              />
+                            )}
+                          </span>
+                        )}
                         {note.chapter && (
                           <span className='truncate font-medium' dir='auto'>
                             {note.chapter}

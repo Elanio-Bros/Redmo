@@ -148,10 +148,59 @@ describe('githubReleaseUpdater', () => {
     expect(same).toBeNull();
   });
 
-  it('detects a republished build with the same tag when asset updated_at is newer past grace window', async () => {
-    const assetsWithDate: GitHubReleaseAsset[] = SAMPLE_ASSETS.map((a) => ({
+  it('resolves the real tag commit SHA when target_commitish is a branch name and never falls back to updated_at', async () => {
+    const assetsWithLaterDate: GitHubReleaseAsset[] = SAMPLE_ASSETS.map((a) => ({
       ...a,
       updated_at: '2026-12-31T13:00:00Z',
+    }));
+    const mockFetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('/commits/')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => 'abcdef1234567890abcdef1234567890abcdef12\n',
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          tag_name: 'v1.2.0',
+          target_commitish: 'main',
+          assets: assetsWithLaterDate,
+        }),
+      };
+    });
+
+    // Same commit SHA (even though CI uploaded the asset 60 min after build start) -> NO false update!
+    const sameBuild = await checkGitHubReleaseUpdate({
+      currentVersion: '1.2.0',
+      currentBuildSha: 'abcdef1234567890abcdef1234567890abcdef12',
+      currentBuildTime: '2026-12-31T12:00:00Z',
+      os: 'android',
+      arch: 'aarch64',
+      repo: 'user/repo',
+      fetchFn: mockFetch as unknown as typeof fetch,
+    });
+    expect(sameBuild).toBeNull();
+
+    // Different commit SHA -> detects republished build!
+    const newerBuild = await checkGitHubReleaseUpdate({
+      currentVersion: '1.2.0',
+      currentBuildSha: '1111111111111111111111111111111111111111',
+      currentBuildTime: '2026-12-31T12:00:00Z',
+      os: 'android',
+      arch: 'aarch64',
+      repo: 'user/repo',
+      fetchFn: mockFetch as unknown as typeof fetch,
+    });
+    expect(newerBuild?.isRepublishedBuild).toBe(true);
+  });
+
+  it('detects a republished build with the same tag when asset updated_at is newer past grace window (no SHA)', async () => {
+    const assetsWithDate: GitHubReleaseAsset[] = SAMPLE_ASSETS.map((a) => ({
+      ...a,
+      updated_at: '2026-12-31T15:00:00Z',
     }));
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -174,7 +223,7 @@ describe('githubReleaseUpdater', () => {
 
     const withinGrace = await checkGitHubReleaseUpdate({
       currentVersion: '1.2.0',
-      currentBuildTime: '2026-12-31T12:55:00Z',
+      currentBuildTime: '2026-12-31T14:30:00Z',
       os: 'android',
       arch: 'aarch64',
       repo: 'user/repo',
